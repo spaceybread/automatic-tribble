@@ -122,6 +122,18 @@ async def files(r):
     return JSONResponse({"path": str(p), "parent": str(p.parent), "items": [{"name": x.name, "path": str(x), "dir": x.is_dir()} for x in items]})
 
 
+async def page(r):
+    """What only the page knows, kept for save_project(): windows, notebook and cameras. GET gives back what open_project() found."""
+    if r.method == "GET":
+        p = RUN / "opened.json"; return FileResponse(p, media_type="application/json") if p.exists() else JSONResponse({})
+    b = await r.body(); json.loads(b); tmp = RUN / f"page.{secrets.token_hex(4)}"; tmp.write_bytes(b); tmp.replace(RUN / "page.json"); return JSONResponse({"saved": True})
+
+
+async def projects(r):
+    BOOKS.mkdir(exist_ok=True)
+    return JSONResponse([{"name": p.name, "path": str(p), "mb": round(p.stat().st_size / 1e6, 1)} for p in sorted(BOOKS.glob("*.weather"), key=lambda p: -p.stat().st_mtime)])
+
+
 def book(name):
     if not re.fullmatch(r"[^/\\\0]{1,120}\.ipynb", name) or name.startswith("."): raise ValueError("Use a simple name ending in .ipynb")
     return BOOKS / name
@@ -167,7 +179,7 @@ class Guard:
 
 @contextlib.asynccontextmanager
 async def life(app):
-    for p in (RUN / "blobs").glob("*"): p.unlink(missing_ok=True)
+    for p in [*(RUN / "blobs").glob("*"), RUN / "page.json", RUN / "opened.json"]: p.unlink(missing_ok=True)
     await hub.start(); print(f"\n  Weather Studio: http://127.0.0.1:{PORT}/#{TOKEN}\n", flush=True)
     yield
     await hub.stop_client(); await hub.km.shutdown_kernel(now=False)
@@ -175,7 +187,7 @@ async def life(app):
 
 
 app = Starlette(lifespan=life, middleware=[Middleware(Guard)], routes=[
-    WebSocketRoute("/api/ws", socket), Route("/api/blob/{h}", blob), Route("/api/catalog", catalog), Route("/api/examples", examples), Route("/api/radars", radars), Route("/api/balloons", balloons), Route("/api/files", files),
+    WebSocketRoute("/api/ws", socket), Route("/api/blob/{h}", blob), Route("/api/catalog", catalog), Route("/api/examples", examples), Route("/api/radars", radars), Route("/api/balloons", balloons), Route("/api/files", files), Route("/api/page", page, methods=["GET", "PUT"]), Route("/api/projects", projects),
     Route("/api/notebooks", books), Route("/api/notebooks/{name}", notebook, methods=["GET", "PUT"]), Mount("/", StaticFiles(directory=ROOT / "studio" / "static", html=True, check_dir=False))])
 
 

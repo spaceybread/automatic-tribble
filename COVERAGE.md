@@ -24,7 +24,8 @@ Checked against the user guide, the 1.9 tutorials, the 2018 and 2025 demos and t
 - Yes: balloon soundings, live and past, on a Skew-T with hodograph, parcel and storm numbers (by MetPy); surface station plots, live worldwide and past by US state
 - Partly: station plots show weather as METAR codes, not symbols. Stations are North American for balloons
 - No: wind profilers
-- Partly: flythrough. `fly()` goes through places, round one, or along a path. It cannot be recorded as a movie yet
+- Yes: flythrough. `fly()` goes through places, round one, or along a path, and the Project menu records it as a movie
+- Yes: project files that hold maps, data, windows and notebook. Radar layers keep the sweep on show and granules the channel on show, so changing those after opening needs the original file
 - No: fronts and drawing tools, CALIPSO and CloudSat curtains, GLM
 - No: ADT
 
@@ -51,5 +52,5 @@ Tried on all 30 bundles found on the development computer. 20 open, some with a 
 - Partly: derived fields. Wind speed, wind vectors and plain arithmetic work. Other formulas are left out with a note
 - Partly: cross sections of wind speed show the two parts of the wind instead
 - No: aircraft and other track data, point files, front displays, planet pictures, Skew-T windows, saved animation and layout settings
-- Scripts: about 145 of McIDAS-V's functions and constants work. Layer and panel settings with no counterpart are skipped with a note. Pictures are drawn in plain latitude and longitude, so they do not match McIDAS-V's pixel for pixel, and 3-D layers are not in them
+- Scripts: about 145 of McIDAS-V's functions and constants work. Layer and panel settings with no counterpart are skipped with a note. Pictures are drawn in plain latitude and longitude, so they do not match McIDAS-V's pixel for pixel, and 3-D layers stand on a flat map
 - Data that servers have deleted cannot come back, such as `pappy.ssec.wisc.edu` and the 1993 blizzard

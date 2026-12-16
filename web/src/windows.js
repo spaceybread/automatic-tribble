@@ -53,11 +53,13 @@ export function preset(n){const p=presets[n];quietly(()=>{const m=maps().map(x=>
   if(p.time)add('timeline',{position:{referencePanel:c,direction:'below'},initialHeight:BAR+46});if(p.charts)p.charts.forEach((id,i)=>add(id,i?{position:{referencePanel:p.charts[0]},inactive:true}:{position:{referencePanel:c,direction:'below'},initialHeight:Math.round(api.height*.4)}));
   const G=id=>api.getPanel(id)?.group,side=p.right?288:0,left=p.left?(p.wide?Math.round(api.width*p.wide):360):0,set=[];if(p.left)set.push([G(p.left[0]),left,0]);if(p.right)p.right.forEach((ids,i)=>set.push([G(ids[0]),side,p.right.length>1?Math.round(api.height*(i?.34:.66)):0]));if(p.charts)set.push([G(p.charts[0]),0,Math.round(api.height*.42)]);if(p.time)set.push([G('timeline'),0,BAR+46]);size(set);
   setAuto(true);if(m.length>1)tile('grid')});keepFolds();redraw();later()}
-const snapshot=()=>({dock:api.toJSON(),folded:Object.fromEntries(folded)});
+export const snapshot=()=>({dock:api.toJSON(),folded:Object.fromEntries(folded)});
 function restore(s,list){quietly(()=>{const known=id=>defs[id]||id.startsWith(M);for(const id of Object.keys(s.dock.panels))if(!known(id))throw Error('unknown window '+id);folded.clear();api.fromJSON(s.dock);for(const[k,v]of Object.entries(s.folded||{})){const g=api.getGroup(k);if(g){folded.set(k,v);clamp(g)}}});redraw()}
 export const saved=()=>load('layouts')||{};
 export const saveAs=n=>{store('layouts',{...saved(),[n]:snapshot()})},forget=n=>{const s=saved();delete s[n];store('layouts',s)};
 export function use(n,list,titles){try{restore(saved()[n])}catch(e){console.warn(e);preset('Standard');throw Error('That layout could not be opened, so this is the standard one')}finally{syncMaps(list,titles)}}
+/** Opens a layout that came from a project file. */
+export function bring(s,list,titles){try{if(!s?.dock?.panels)throw 0;restore(s)}catch(e){if(e)console.warn(e);preset('Standard')}finally{syncMaps(list,titles)}}
 export function lock(v){prefs.locked=v;store('winlock',v);api.updateOptions({disableDnd:v});document.body.classList.toggle('winlock',v)}
 let t;function later(){clearTimeout(t);t=setTimeout(()=>{if(ready&&!quiet){store('layout',snapshot());keepFolds()}hooks.changed()},250)}
 export function init(host,windows,h){Object.assign(defs,windows);Object.assign(hooks,h);attic=$('#attic');for(const d of Object.values(defs))attic.append(d.el);

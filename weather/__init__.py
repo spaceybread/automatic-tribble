@@ -7,6 +7,8 @@ from .session import (look, look_box, outlines, color_table, show, rgb, contour,
                       plot_spectrum, histogram, scatter, transect, sample_line, plot_slice)
 from .solid import Volume, isosurface, volume_render, trajectories, show_paths, path3d, stretch, fly
 from .bundle import open_bundle, bundle_to_python
+from .render import save_picture
+from .project import save_project, open_project
 from .obs import sounding, stations, Sounding
 from .orbit import orbit, Orbit
 from .plots import plot_skewt, plot_section, plot_time_height, plot_hovmoller, show_stations, track, ring
@@ -15,7 +17,7 @@ from .plots import plot_skewt, plot_section, plot_time_height, plot_hovmoller, s
 load = open
 __all__ = ["Field", "adde", "goes", "gfs", "sample", "load", "show", "rgb", "contour", "points", "line", "wind", "layer", "panels", "new_map", "clear", "cmaps",
            "plot_spectrum", "histogram", "scatter", "transect", "sample_line", "radar", "plot_slice", "sounding", "stations", "show_stations", "plot_skewt",
-           "plot_section", "plot_time_height", "plot_hovmoller", "orbit", "Orbit", "track", "ring", "Volume", "isosurface", "volume_render", "trajectories", "show_paths", "path3d", "stretch", "fly", "open_bundle", "bundle_to_python", "run_script", "convert_script", "look_box", "outlines", "color_table", "look", "natural_color", "cloud_winds"]
+           "plot_section", "plot_time_height", "plot_hovmoller", "orbit", "Orbit", "track", "ring", "Volume", "isosurface", "volume_render", "trajectories", "show_paths", "path3d", "stretch", "fly", "open_bundle", "bundle_to_python", "save_picture", "save_project", "open_project", "run_script", "convert_script", "look_box", "outlines", "color_table", "look", "natural_color", "cloud_winds"]
 
 
 def run_script(path, **names):

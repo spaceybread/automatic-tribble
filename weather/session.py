@@ -273,7 +273,7 @@ def state():
             if l.field is not None and "grid" in l.field.meta: d["grid"] = len(l.field.meta["grid"].variables[l.field.meta["variable"]]["levels"]) > 1
             ls.append(d)
         out.append({"id": p.id, "layers": ls, "view": p.view, "stretch": p.stretch, "flight": p.flight})
-    return {"panels": out, "active": S["active"].id if S["active"] else None, "granules": gs}
+    return {"panels": out, "active": S["active"].id if S["active"] else None, "granules": gs, "project": S.get("project")}
 
 
 def _publish():

@@ -504,10 +504,10 @@ class _Display(_Quiet):
     resetProjection = setProjectionFromData
     def _area(self):
         """South, north, west and east of what this panel shows."""
-        from .render import view
+        from .render import frame_area, view
         v = self._view
         if v is None:
-            f = next((x for l in self._layers for x in [l._data[-1] if isinstance(l._data, list) else l._data]), None); f = f.parts[0] if isinstance(f, RGB) else f.u if isinstance(f, _Flow) else f; v = list(view(f)) if isinstance(f, Field) else list(PROJECTIONS["US>CONUS"])
+            f = next((x for l in self._layers for x in [l._data[-1] if isinstance(l._data, list) else l._data]), None); f = f.parts[0] if isinstance(f, RGB) else f.u if isinstance(f, _Flow) else f; v = list(view(f)) if isinstance(f, Field) else list(frame_area(self._p, *self._size)) if any(l._s.get("box") for l in self._p.layers) else list(PROJECTIONS["US>CONUS"])
         s, n, w, e = v; k = math.cos(math.radians(max(-80, min(80, (s + n) / 2)))); hw, hh = (e - w) / 2 * k, (n - s) / 2; a = self._size[0] / self._size[1]; hw, hh = (max(hw, hh * a), max(hw, hh * a) / a); hw, hh = hw / self._scale, hh / self._scale; y, x = self._mid if getattr(self, "_mid", None) else ((s + n) / 2, (w + e) / 2)
         hh = min(hh, 88); return max(-89.0, y - hh), min(89.0, y + hh), x - min(180, hw / k), x + min(180, hw / k)
     def _frame(self): self._use(); s, n, w, e = self._area(); W.look_box(s, n, w, e)

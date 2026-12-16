@@ -351,7 +351,8 @@ def show_paths(paths, color_by="height", cmap="turbo", range=None, width=3.0, co
     c = {"height": (paths.height, "km"), "hours": (np.broadcast_to(paths.hours, paths.lat.shape), "hours"), "pressure": (paths.pressure, "hPa"), "path": (np.broadcast_to(np.arange(len(paths))[:, None], paths.lat.shape), None)}.get(color_by)
     if c is None: raise ValueError('color_by can be "height", "hours", "pressure" or "path"')
     v, unit = c; pts = np.stack([paths.lon, paths.lat, np.maximum(paths.height, 0.02) * 1000, v], -1).astype("<f4"); t, b = _table(cmap); r = range or (float(v.min()), float(v.max())); r = r if r[1] > r[0] else (r[0] - 1, r[0] + 1)
-    mid = np.degrees(np.unwrap(np.radians(paths.lon), axis=1)); box = [float(mid.min()), float(mid.max()), float(paths.lat.min()), float(paths.lat.max()), 0.0, float(max(paths.height.max(), 1))]
+    mid = np.degrees(np.unwrap(np.radians(paths.lon), axis=1)); w, e, so, no = (float(x) for x in (mid.min(), mid.max(), paths.lat.min(), paths.lat.max())); k = max(.1, np.cos(np.radians((so + no) / 2))); least = max(.02, (e - w) * k, no - so) * .3; gx, gy = max(0, least - (e - w) * k) / k / 2, max(0, least - (no - so)) / 2        # a straight path still needs a box with some width
+    box = [w - gx, e + gx, max(-89.0, so - gy), min(89.0, no + gy), 0.0, float(max(paths.height.max(), 1))]
     return _add({"kind": "paths3d", "name": name or paths.name, "unit": unit, "cmap": t, "rgb": b, "range": [float(x) for x in r], "color": _hex(color) if color else None, "width": float(width), "box": box, "opacity": float(opacity), "frames": [{"time": paths.start, "points": _blob(pts), "n": pts.shape[0], "m": pts.shape[1]}]}, None, new, name)
 
 

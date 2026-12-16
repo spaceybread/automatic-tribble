@@ -52,6 +52,15 @@ Every map, tool and chart is a window. Drag a tab to dock it on any side, or hol
 
 A `Field` is a numpy-like array that knows its latitude, longitude, unit and time.
 
+## Save and share
+**Project** saves your maps, their data, the windows and the notebook in one `.weather` file. Anyone with Weather Studio can open it, even after the original data is gone from the servers. Opening a project never runs the code in it; that only happens when you press Run. The same menu exports the map as a picture, or as an MP4 movie of a loop, a turn round a storm, or your last flight.
+
+```python
+save_project('storm')                             # storm.weather
+open_project('storm')                             # add=True keeps the maps already there
+save_picture('storm.png', tilt=60, turn=30)       # no browser needed, 3-D included; .gif for a loop
+```
+
 ## Coming from McIDAS-V
 **Bundles** (`.mcv`, `.mcvz`, `.xidv`, `.zidv`) open from *Open a file*, or from Python:
 

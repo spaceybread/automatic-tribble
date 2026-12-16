@@ -117,12 +117,21 @@ def _skewt(s):
     return _png(f)
 
 
-def scene(layers, area, width, height, index=0, labels=(), notes=(), outlines=True, scale=None, background="#000000"):
-    """One map as a picture, drawn from its layers: images, color pictures, contours, points and wind. Returns a PIL image."""
+def scene(layers, area, width, height, index=0, labels=(), notes=(), outlines=True, scale=None, background="#000000", tilt=None, turn=None, stretch=None):
+    """One map as a picture, drawn from its layers: images, color pictures, contours, points, wind and 3-D. Returns a PIL image.
+
+    tilt, turn and stretch are for 3-D layers, which are seen from the side on a flat map.
+    """
     import json
     from PIL import Image
+    from . import render3d
     from .session import BLOBS
+    solid = None
+    if any(l._s["kind"] in render3d.DEEP and l._s["visible"] and l._s["opacity"] for l in layers):
+        wide = max((area[3] - area[2]) * np.cos(np.radians((area[0] + area[1]) / 2)), area[1] - area[0]) > 18; k = (area[1] - area[0]) / max(1e-6, (area[3] - area[2]) * max(.2, np.cos(np.radians((area[0] + area[1]) / 2)))); gw = int(min(2400, 1.6 * max(width, height)) / max(1, k)); ground = scene([l for l in layers if l._s["kind"] not in render3d.DEEP], area, max(64, gw), max(64, int(gw * k)), index, notes=[q for q in notes if q["lat"] is not None], outlines=outlines, background="#20272d" if background == "#0b0d0f" else background)
+        solid = render3d.draw(layers, area, width, height, ground, index, tilt if tilt is not None else 42 if wide else 55, turn if turn is not None else 0 if wide else -18, stretch, background); layers, outlines, notes = (), False, [q for q in notes if q["lat"] is None]
     s, n, w, e = area; f = _figure(width, height); f.set_facecolor(background); ax = f.add_axes([0, 0, 1, 1]); ax.set_facecolor(background); ax.axis("off"); blob = lambda h: json.loads((BLOBS / h).read_bytes()); mid = (w + e) / 2; near = lambda x: x + 360 * np.round((mid - x) / 360)
+    if solid is not None: ax.imshow(np.asarray(solid), extent=(w, e, s, n), aspect="auto", interpolation="nearest")
     for l in layers:
         d = l._s
         if not d["visible"]: continue
@@ -157,7 +166,6 @@ def scene(layers, area, width, height, index=0, labels=(), notes=(), outlines=Tr
                 used.add(q); ax.plot(x, y, "o", mfc="none", mec="#fff", ms=5); c["t"] is not None and ax.annotate(str(c["t"]), (x, y), (-6, 4), textcoords="offset points", color="#ff9a8a", fontsize=8, ha="right"); c["d"] is not None and ax.annotate(str(c["d"]), (x, y), (-6, -10), textcoords="offset points", color="#7fe08f", fontsize=8, ha="right")
         elif k == "wind":
             uv = np.fromfile(BLOBS / fr["uv"], "<f4").reshape(fr["h"], fr["w"], 2); X, Y = near(np.linspace(fr["west"], fr["east"], fr["w"])), np.linspace(fr["north"], fr["south"], fr["h"]); X, Y = np.meshgrid(X, Y); m = (X > w) & (X < e) & (Y > s) & (Y < n) & (uv[..., 0] > -1e29); q = max(1, int(np.sqrt(m.sum() / 500))); g = np.zeros_like(m); g[::q, ::q] = True; m &= g; c = 1 if "kt" in str(d["unit"]) or "knot" in str(d["unit"]) else 1.943844; ax.barbs(X[m], Y[m], uv[..., 0][m] * c, uv[..., 1][m] * c, length=5, lw=.7, color=d["color"] or "#fff")
-        else: import sys; print(f"Note: {d['name']} is a 3-D layer, which is not part of saved pictures yet. Use Export image in the browser", file=sys.stderr)
     if outlines: _outlines(ax, area)
     ax.set_xlim(w, e); ax.set_ylim(s, n)
     for q in notes:
@@ -169,3 +177,39 @@ def scene(layers, area, width, height, index=0, labels=(), notes=(), outlines=Tr
         l = scale["layer"]; lo, hi = l.range; up = str(scale.get("placement", "Top")).lower(); pos = {"top": [.2, .95, .6, .025], "bottom": [.2, .09, .6, .025], "left": [.02, .2, .02, .6], "right": [.9, .2, .02, .6]}.get(up, [.2, .95, .6, .025]); b = f.add_axes(pos); side = up in ("left", "right"); g = np.linspace(0, 1, 256); b.imshow(g[:, None] if side else g[None], cmap=_cmap(l._s["rgb"]), aspect="auto", origin="lower", extent=(0, 1, lo, hi) if side else (lo, hi, 0, 1)); col = scale.get("color") or "#fff"; b.tick_params(colors=col, labelsize=(scale.get("size") or 10) * .75, length=3); (b.set_xticks if side else b.set_yticks)([]); side and b.yaxis.tick_right()
         if scale.get("unit") and l.field is not None and l.field.unit: b.set_title(l.field.unit, fontsize=8, color=col, pad=2)
     b = io.BytesIO(); f.savefig(b, format="png", facecolor=background); b.seek(0); return Image.open(b).convert("RGB")
+
+
+def frame_area(panel, width, height):
+    """South, north, west, east to draw for a panel: where look() points it, or else what is on it."""
+    v, b = panel.view or {}, None
+    if v.get("box"): w, e, s, n = v["box"]; b = s, n, w, e
+    elif "zoom" in v: d = 1000 / (512 * 2 ** v["zoom"]) * 360; k = max(.1, np.cos(np.radians(v["lat"]))); b = v["lat"] - d * k * height / width / 2, v["lat"] + d * k * height / width / 2, v["lon"] - d / 2, v["lon"] + d / 2
+    else:
+        got = []
+        for l in panel.layers:
+            q = l._s.get("box") or l._s.get("bounds") or (l._s["frames"][0].get("mesh") or {}).get("bounds")
+            if l._s["visible"] and q: got.append((q[2], q[3], q[0], q[1]))
+        deep = [(l._s["box"][2], l._s["box"][3], l._s["box"][0], l._s["box"][1]) for l in panel.layers if l._s["visible"] and l._s.get("box")]; b = (deep or got or [(-85, 85, -180, 180)])[0]
+        if deep: s, n = min(q[0] for q in deep), max(q[1] for q in deep); w, e = min(q[2] for q in deep), max(q[3] for q in deep); my, mx = (n - s) * .08, (e - w) * .08; return max(-85, s - my), min(85, n + my), w - mx, e + mx
+    s, n, w, e = b; k = max(.1, np.cos(np.radians((s + n) / 2))); hw, hh, a = (e - w) / 2 * k, (n - s) / 2, width / height; hw, hh = max(hw, hh * a), max(hh, hw / a); y, x = (s + n) / 2, (w + e) / 2; return max(-89.0, y - hh), min(89.0, y + hh), x - min(180, hw / k), x + min(180, hw / k)
+
+
+def save_picture(path, width=1200, height=800, frame=None, panel=None, tilt=None, turn=None):
+    """Saves a map as a picture without needing the page, 3-D layers included: png, jpg, or gif for a loop.
+
+    It shows what look() points at, or everything on the map. frame picks one time of a loop, counting from 0. tilt and turn lean 3-D views.
+    """
+    from pathlib import Path
+    from .session import S
+    p, q = Path(path).expanduser(), panel or S["active"]; end = p.suffix.lower()
+    if q is None or not q.layers: raise ValueError("There is nothing on the map to save")
+    if end not in (".png", ".jpg", ".jpeg", ".gif"): raise ValueError("The name needs to end in .png, .jpg or .gif")
+    if not (50 <= width <= 6000 and 50 <= height <= 6000): raise ValueError("width and height can be 50 to 6000")
+    n = max(len(l._s["frames"]) for l in q.layers); area = frame_area(q, width, height); v = q.view or {}; lean = bool(v.get("tilt"))
+    def one(i):
+        top = next((l for l in reversed(q.layers) if l._s["visible"] and l._s["kind"] in ("image", "mist", "paths3d") or l._s["visible"] and l._s["kind"] == "solid" and not l._s.get("color")), None); t = next((l._s["frames"][min(i, len(l._s["frames"]) - 1)].get("time") for l in reversed(q.layers) if l._s["visible"] and l._s["frames"][0].get("time")), None); name = next((l.name for l in reversed(q.layers) if l._s["visible"]), "")
+        return scene(q.layers, area, width, height, i, labels=[dict(text=f"{name}{'  ' + t[:16].replace('T', ' ') + ' UTC' if t else ''}", color="#ffffff", size=14)], scale=dict(layer=top, placement="Top", unit=True) if top is not None else None, background="#0b0d0f", tilt=tilt if tilt is not None else v["tilt"] if lean else None, turn=turn if turn is not None else v.get("turn") if lean else None, stretch=q.stretch)
+    if end == ".gif" and n > 1 and frame is None:
+        fs = [one(i) for i in range(n)]; fs[0].save(p, save_all=True, append_images=fs[1:], duration=250, loop=0)
+    else: one(n - 1 if frame is None else range(n)[frame]).save(p)
+    return str(p.resolve())

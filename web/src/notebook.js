@@ -7,7 +7,7 @@ export function editor(doc,{keys=[],change,hint,read}={}){return new EditorView(
 const ansi=s=>s.replace(/\x1b\[[0-9;]*m/g,''),CH='application/vnd.weather.chart+json';
 export const nb={cells:[],name:'Untitled.ipynb',n:0,dirty:false,onDirty(){}};
 const touch=()=>{nb.dirty=true;nb.onDirty();clearTimeout(touch.t);touch.t=setTimeout(()=>{try{sessionStorage.draft=JSON.stringify({name:nb.name,cells:nb.cells.map(plain)})}catch{}},600)};
-const plain=c=>({type:c.type,source:c.source,blocks:c.blocks,outputs:c.outputs});
+export const plain=c=>({type:c.type,source:c.source,blocks:c.blocks,outputs:c.outputs});
 function output(o){const d=o.data||{};if(o.output_type=='stream')return el('pre',{class:o.name=='stderr'?'dim':''},ansi(o.text));if(o.output_type=='error'){const tb=ansi((o.traceback||[]).join('\n'));return el('div',{class:'err'},el('b',{},`${o.ename}: ${o.evalue}`),el('details',{},el('summary',{},'Where it happened'),el('pre',{},tb)))}
   if(d[CH])return make(d[CH]).el;if(d['image/png'])return el('img',{src:'data:image/png;base64,'+[].concat(d['image/png']).join('').trim(),alt:'Figure'});if(d['text/html']){const h=el('div',{class:'html'});h.innerHTML=DOMPurify.sanitize([].concat(d['text/html']).join(''));return h}if(d['text/plain'])return el('pre',{},[].concat(d['text/plain']).join(''));return null}
 /** Everything a cell printed or drew, for showing elsewhere. */
