@@ -1,0 +1,32 @@
+# McIDAS-V Studio
+
+A modern front end for McIDAS-V. McIDAS-V reads, calibrates and navigates the data. Everything else is new: the maps, the interface and the scripting, which is ordinary Python.
+
+    ./setup.sh     # once
+    ./studio.sh    # prints the link to open
+
+It needs JDK 21, Python 3.11 or 3.12, Node, and a built McIDAS-V (`ant jar`) in `../mcidasv`. Set `MCV_DIST` if it is elsewhere. Maps come from OpenFreeMap over the internet. Offline you get simple outlines.
+
+## Four ways in, one Python session
+- **Explore**: buttons. Each one writes its Python into the notebook.
+- **Notebook**: CPython, saved as `.ipynb`. SciPy, JAX and TensorFlow work directly on the data.
+- **Blocks**: drag pieces together and watch the Python appear. Click a block to find its line.
+- **Examples**: a gallery that runs.
+
+```python
+ir = goes(13)                                   # latest GOES-East infrared
+show(ir.where(ir < 235), cmap='turbo_r')        # only the cold tops
+m = load('MYD021KM.A2014254.2035.hdf')          # HYDRA2 readers
+show(m['B31'] - m['B32'])
+```
+
+A `Field` is a numpy-like array that knows its latitude, longitude, unit and time.
+
+## Layout
+- `engine/` McIDAS-V's data layer as a small headless Java service. It loads none of McIDAS-V's interface.
+- `mcv/` the Python library: readers, `Field`, `show()` and friends.
+- `studio/` the local server and kernel. `web/` the page.
+- `tests/` run `./.venv/bin/python -m pytest`, and `tests/run_examples.py` for the gallery.
+- `COVERAGE.md` which documented McIDAS-V workflows can be reproduced.
+
+The server listens on this computer only and needs the token in the link, because the notebook can run any code.

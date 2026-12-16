@@ -1,6 +1,6 @@
 """Getting data: live GOES over ADDE, HYDRA2 granules, and grids. Everything comes back as a Field or a Granule."""
 import datetime as dt
-import math, re
+import math, os, re
 from pathlib import Path
 import numpy as np
 from .engine import engine, read, EngineError
@@ -31,7 +31,7 @@ def adde(server, dataset, descriptor, unit=None, mag=(1, 1), position=0, band=No
     """Images from any ADDE server. With frames > 1 you get a list, oldest first."""
     out = []
     for p in range(position - frames + 1, position + 1):
-        a = dict(server=server, dataset=dataset, descriptor=descriptor, mag=f"{mag[0]} {mag[1]}", position=p, **kw)
+        a = dict(server=server, dataset=dataset, descriptor=descriptor, mag=f"{mag[0]} {mag[1]}", **({} if kw.get("day") else {"position": p}), **kw)
         if unit: a["unit"] = unit
         if band: a["band"] = band
         f = _field(engine("image", **a), name=name)
@@ -230,14 +230,43 @@ class Grid(Collection):
         self.variables = {v["name"]: v for v in r["variables"]}
         if not self.variables: raise ValueError("No gridded fields in this file")
         super().__init__(Path(str(path)).name, {k: (lambda k=k: self.get(k)) for k in self.variables})
-    def get(self, variable, level=None, time=0):
-        """One 2-D slice. `level` is a value such as 500, matched to the nearest level."""
+    def get(self, variable, level=None, time=None):
+        """One 2-D slice. level is a value such as 500, matched to the nearest. time is an index; left out, it is the time nearest now."""
         v = self.variables.get(variable)
         if v is None: raise KeyError(f"No field called {variable}")
+        if time is None:
+            ts = [dt.datetime.fromisoformat(t.replace("Z", "+00:00")) for t in v["times"]]; now = dt.datetime.now(dt.timezone.utc)
+            time = min(range(len(ts)), key=lambda i: abs(ts[i] - now)) if ts and ts[0] <= now <= ts[-1] else 0
         z = 0
         if level is not None and v["levels"]: z = int(np.abs(np.array(v["levels"], float) - level).argmin())
         lev = f" at {v['levels'][z]:g} {v.get('levelUnit') or ''}".rstrip() if v["levels"] else ""
-        return _field(engine("grid_get", id=self._id, variable=variable, level=z, time=time), name=(v["description"] or variable) + lev, time=v["times"][time] if v["times"] else None)
+        f = _field(engine("grid_get", id=self._id, variable=variable, level=z, time=time), name=(v["description"] or variable) + lev, time=v["times"][time] if v["times"] else None)
+        la, lo = f.lat, f.lon; dx = float(lo[0, 1] - lo[0, 0])
+        if 359 < dx * f.shape[1] < 361 and np.allclose(lo[0], lo[-1]):           # global: repeat the first column so there is no seam
+            f = Field(np.c_[f.values, f.values[:, :1]], np.c_[la, la[:, :1]], np.c_[lo, lo[:, :1]], f.name, f.unit, f.time)
+        return f
+
+
+def gfs(resolution="1p0"):
+    """The latest GFS global forecast, from Unidata. resolution is "1p0", "0p5" or "0p25"."""
+    name = {"1p0": "Global_onedeg", "0p5": "Global_0p5deg", "0p25": "Global_0p25deg"}[resolution]
+    return Grid(f"dods://thredds.ucar.edu/thredds/dodsC/grib/NCEP/GFS/{name}/Best")
+
+
+SAMPLES = Path(os.environ.get("STUDIO_SAMPLES", Path(__file__).resolve().parents[2] / "inquiries"))
+_samples = {"modis": "MOD02/MYD021KM.A2014254.2035.005.2014255172612.hdf", "airs": "2535/AIRS.2023.08.08.124.L1B.AIRS_Rad.v5.0.25.0.G23221105157.hdf",
+            "cris": "2780/GCRSO-SCRIF-SCRIS_npp_d20190909_t1925279_e1933257_b40767_c20240912225738614583_noac_ops.h5",
+            "viirs": "3055/GMODO-SVM03-SVM04-SVM05_npp_d20150217_t1949404_e1955208_b17145_c20150218214441548199_noaa_ops.h5",
+            "ocean": "3161/PACE_OCI.20240902T180431.L2.OC_BGC.V2_0.NRT.nc", "pace": "3161/PACE_OCI.20240902T180431.L2.OC_AOP.V2_0.NRT.nc",
+            "profile": "2673/OR_ABI-L2-LVTPC-M3_G16_s20181471257261_e20181471300034_c20181471301362.nc"}
+
+
+def sample(name):
+    """Opens one of the practice files: modis, airs, cris, viirs, pace, ocean or profile."""
+    if name not in _samples: raise ValueError("Practice files: " + ", ".join(_samples))
+    p = SAMPLES / _samples[name]
+    if not p.exists(): raise FileNotFoundError(f"The {name} practice file is not on this computer. Set STUDIO_SAMPLES to the folder that holds {_samples[name]}")
+    return open(p)
 
 
 def open(*paths):

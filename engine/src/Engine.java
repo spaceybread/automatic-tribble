@@ -106,7 +106,8 @@ public class Engine {
     StringBuilder u = new StringBuilder(adde(a, "imagedata")).append("?&PORT=112&COMPRESS=gzip&USER=").append(a.path("user").asText("idv")).append("&PROJ=").append(a.path("proj").asText("0"))
       .append("&VERSION=1&DEBUG=false&TRACE=0&GROUP=").append(a.get("dataset").asText()).append("&DESCRIPTOR=").append(a.get("descriptor").asText());
     for (String k : new String[]{"band", "unit", "day", "time", "latlon", "linele", "place", "id"}) if (a.hasNonNull(k)) u.append("&").append(k.toUpperCase()).append("=").append(a.get(k).asText());
-    u.append("&SIZE=").append(a.path("size").asText("99999 99999")).append("&MAG=").append(a.path("mag").asText("1 1")).append("&SPAC=4&NAV=X&AUX=YES&DOC=X&POS=").append(a.path("position").asInt(0));
+    u.append("&SIZE=").append(a.path("size").asText("99999 99999")).append("&MAG=").append(a.path("mag").asText("1 1")).append("&SPAC=4&NAV=X&AUX=YES&DOC=X");
+    if (a.hasNonNull("position")) u.append("&POS=").append(a.get("position").asInt());   // archives are asked by day and time instead
     visad.data.mcidas.AreaAdapter ad = new visad.data.mcidas.AreaAdapter(u.toString());
     ObjectNode r = field(flat(ad.getData()));
     edu.wisc.ssec.mcidas.AreaDirectory d = ad.getAreaDirectory();

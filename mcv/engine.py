@@ -40,7 +40,7 @@ class Engine:
             self._token, self._url = secrets.token_hex(16), f"http://127.0.0.1:{port}/"
             log = open(RUN / "engine.log", "w")
             # UTC matters: HYDRA2 parses granule times in the JVM's default zone
-            self._proc = subprocess.Popen([JAVA, "-Djava.awt.headless=true", "-Duser.timezone=UTC", "-Xmx" + os.environ.get("STUDIO_HEAP", "6g"), "-cp", cp, "Engine", str(port), str(out)],
+            self._proc = subprocess.Popen([JAVA, "-Djava.awt.headless=true", "-Duser.timezone=UTC", f"-Dmcv.userpath={RUN}", f"-Dmcv.logpath={RUN / 'mcidasv.log'}", "-Xmx" + os.environ.get("STUDIO_HEAP", "6g"), "-cp", cp, "Engine", str(port), str(out)],
                                           env={**os.environ, "STUDIO_TOKEN": self._token}, stdout=log, stderr=log, stdin=subprocess.DEVNULL)
             atexit.register(self.stop)
             for _ in range(120):

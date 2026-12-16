@@ -1,0 +1,388 @@
+"""What is on screen. show() puts fields on the map; layers can be changed afterwards and the map follows."""
+import base64, hashlib, json, os
+from pathlib import Path
+import numpy as np
+from .engine import RUN, ROOT
+from .field import Field
+
+MIME = "application/vnd.mcv.session+json"
+CHART = "application/vnd.mcv.chart+json"
+_cat = json.loads((ROOT / "studio" / "data" / "catalog.json").read_text())
+TABLES = {}
+for _t in _cat["tables"]: TABLES.setdefault(_t["name"], _t)
+BLOBS = RUN / "blobs"
+MAX = 4096          # larger images are thinned for display; the Field keeps every pixel
+
+
+def _blob(a):
+    b = np.ascontiguousarray(a).tobytes()
+    h = hashlib.blake2b(b, digest_size=12).hexdigest()
+    p = BLOBS / h
+    if not p.exists():
+        BLOBS.mkdir(parents=True, exist_ok=True)
+        tmp = p.with_suffix(f".{os.getpid()}"); tmp.write_bytes(b); tmp.rename(p)
+    return h
+
+
+def cmaps(search=""):
+    """Names of the color tables, McIDAS-V's and matplotlib's."""
+    import matplotlib
+    return [n for n in [*TABLES, *matplotlib.colormaps] if search.lower() in n.lower()]
+
+
+def _table(cmap):
+    """256 RGB bytes for a table name, a matplotlib colormap, or an (n, 3) array."""
+    if isinstance(cmap, str) and cmap in TABLES: return cmap, TABLES[cmap]["rgb"]
+    if isinstance(cmap, (list, np.ndarray)):
+        a = np.asarray(cmap, float); a = a / 255 if a.max() > 1 else a
+        i = np.linspace(0, len(a) - 1, 256)
+        rgb = np.stack([np.interp(i, np.arange(len(a)), a[:, c]) for c in range(3)], 1); name = "custom"
+    else:
+        import matplotlib
+        try: m = matplotlib.colormaps[cmap] if isinstance(cmap, str) else cmap
+        except KeyError:
+            near = cmaps(cmap.split()[0])[:5]
+            raise ValueError(f"No color table called {cmap!r}." + (f" Similar: {', '.join(near)}" if near else " Use cmaps('word') to search.")) from None
+        rgb = m(np.linspace(0, 1, 256))[:, :3]; name = m.name
+    return name, base64.b64encode((rgb * 255).round().astype("u1").tobytes()).decode()
+
+
+def _snap(la, lo, rows, cols, mla, mlo, uv):
+    """Moves mesh corners that fall off the earth back to its edge, so the edge is smooth and not a staircase."""
+    ok = np.isfinite(la) & np.isfinite(lo); ny, nx = la.shape; good = ok[np.ix_(rows, cols)]
+    if good.all() or not good.any(): return
+    for i, j in np.argwhere(~good):
+        best = None
+        for di, dj in ((0, 1), (0, -1), (1, 0), (-1, 0), (1, 1), (1, -1), (-1, 1), (-1, -1)):
+            a, b = i + di, j + dj
+            if not (0 <= a < len(rows) and 0 <= b < len(cols)) or not good[a, b]: continue
+            n = max(abs(rows[a] - rows[i]), abs(cols[b] - cols[j])) + 1
+            r, c = np.linspace(rows[i], rows[a], n).round().astype(int), np.linspace(cols[j], cols[b], n).round().astype(int)
+            k = int(np.argmax(ok[r, c]))
+            if best is None or k / n < best[0]: best = k / n, r[k], c[k]
+        if best: _, r, c = best; mla[i, j], mlo[i, j] = la[r, c], lo[r, c]; uv[i, j] = (c + 0.5) / nx, (r + 0.5) / ny
+
+
+def _mesh(f):
+    """A coarse grid of pixel locations. Scanning instruments get one strip per scan, so overlapping scans stay correct."""
+    if "mesh" in f._nav.__dict__: return f._nav.mesh
+    la, lo = f.lat, f.lon; ny, nx = f.shape
+    cols = np.unique(np.linspace(0, nx - 1, min(nx, 193)).round().astype(int))
+    if f.scan and ny >= 2 * f.scan:
+        top = np.arange(0, ny - f.scan + 1, f.scan); a, b = top, top + f.scan - 1
+        def edge(z):
+            # reach half a pixel past the scan so neighbouring scans meet
+            s = (z[b][:, cols] - z[a][:, cols]) / (f.scan - 1) / 2
+            return np.stack([z[a][:, cols] - s, z[b][:, cols] + s], 1).reshape(-1, len(cols))
+        mla, mlo = edge(la), edge(lo); v = np.stack([a, b + 1], 1).ravel() / ny; strips = True
+    else:
+        rows = np.unique(np.linspace(0, ny - 1, min(ny, 193)).round().astype(int))
+        mla, mlo, v, strips = la[np.ix_(rows, cols)], lo[np.ix_(rows, cols)], (rows + 0.5) / ny, False
+    uv = np.stack(np.broadcast_arrays(((cols + 0.5) / nx)[None], v[:, None]), -1).astype("<f4")
+    if not strips: _snap(la, lo, rows, cols, mla, mlo, uv)
+    m = np.stack([mlo, mla], -1).astype("<f4"); m[~np.isfinite(m).all(-1)] = 9999
+    f._nav.mesh = {"ll": _blob(m), "w": len(cols), "h": len(v), "uv": _blob(uv), "strips": strips}
+    ok = np.isfinite(la) & np.isfinite(lo)
+    f._nav.mesh["bounds"] = [float(np.percentile(lo[ok], q)) for q in (0.5, 99.5)] + [float(np.percentile(la[ok], q)) for q in (0.5, 99.5)] if ok.any() else None
+    return f._nav.mesh
+
+
+def _frame(f):
+    k = max(1, int(np.ceil(max(f.shape) / MAX)))
+    v = f.values[::k, ::k]
+    v = np.where(np.isfinite(v), v, np.float32(-1e30)).astype("<f4")
+    return {"time": f.time, "values": _blob(v), "nx": v.shape[1], "ny": v.shape[0], "step": k, "mesh": _mesh(f)}
+
+
+def _auto(f, lo=2, hi=98):
+    v = f.values[:: max(1, f.shape[0] // 400), :: max(1, f.shape[1] // 400)]; v = v[np.isfinite(v)]
+    if not len(v): return [0.0, 1.0]
+    a, b = np.percentile(v, [lo, hi]); b = b if b > a else a + 1
+    return [float(f"{a:.4g}"), float(f"{b:.4g}")]
+
+
+def _style(f, cmap, range):
+    n = f.name.lower()
+    if cmap is None:
+        if " - " in f.name: cmap = "RdBu_r"
+        elif f.unit == "K": cmap = "ABI_WV_8-10" if "water vapor" in n else "ABI IR Temperature"
+        elif f.unit == "%" or "reflect" in n or (f.meta.get("granule") is not None and f.unit is None): cmap = "Gray scale"
+        else: cmap = "viridis"
+    if range is None:
+        if cmap in ("ABI IR Temperature", "ABI_WV_8-10"): range = [163, 330]
+        elif " - " in f.name: m = max(map(abs, _auto(f))); range = [-m, m]
+        else: range = _auto(f)
+    return cmap, [float(x) for x in range]
+
+
+class Layer:
+    """One thing on a map. Set .cmap, .range, .opacity, .visible or .name and the map changes."""
+    _n = 0
+    def __init__(self, panel, spec, fields=None):
+        Layer._n += 1
+        self.id, self.panel, self._s, self.fields = f"l{Layer._n}", panel, spec, fields
+    def _set(self, k, v): self._s[k] = v; _publish()
+    name = property(lambda s: s._s["name"], lambda s, v: s._set("name", str(v)))
+    opacity = property(lambda s: s._s["opacity"], lambda s, v: s._set("opacity", float(min(1, max(0, v)))))
+    visible = property(lambda s: s._s["visible"], lambda s, v: s._set("visible", bool(v)))
+    @property
+    def range(self): return tuple(self._s["range"]) if self._s.get("range") else None
+    @range.setter
+    def range(self, r):
+        a, b = r
+        if not b > a: raise ValueError("range needs (low, high)")
+        self._set("range", [float(a), float(b)])
+    @property
+    def cmap(self): return self._s.get("cmap")
+    @cmap.setter
+    def cmap(self, c): self._s["cmap"], self._s["rgb"] = _table(c); _publish()
+    @property
+    def gamma(self): return self._s.get("gamma")
+    @gamma.setter
+    def gamma(self, g): self._set("gamma", float(g))
+    @property
+    def field(self): return self.fields[-1] if self.fields else None
+    @property
+    def channel(self):
+        """For granules: the band or wavenumber on display. Set it to change channel."""
+        g = self.field.meta.get("granule") if self.field is not None else None
+        return g.label(self.field.meta["channel"]) if g else None
+    @channel.setter
+    def channel(self, k):
+        g = self.field.meta.get("granule")
+        if g is None: raise ValueError("This layer does not come from a granule")
+        f = g[k]; same = f.unit == self._s["unit"]
+        self.fields = [f]; self._s.update(name=f.name, unit=f.unit, frames=[_frame(f)], channel=f.meta["channel"])
+        if not same:
+            c, r = _style(f, None, None); self._s["cmap"], self._s["rgb"] = _table(c); self._s["range"] = r
+        _publish()
+    def remove(self):
+        if self in self.panel.layers: self.panel.layers.remove(self)
+        _publish()
+    def __repr__(self): return f"<Layer {self.name!r}>"
+
+
+class Panel:
+    _n = 0
+    def __init__(self): Panel._n += 1; self.id, self.layers = f"p{Panel._n}", []
+    def __getitem__(self, name):
+        for l in reversed(self.layers):
+            if l.name == name or l.id == name: return l
+        raise KeyError(f"No layer called {name!r}. Layers: {', '.join(l.name for l in self.layers)}")
+    def close(self):
+        if self in panels: panels.remove(self)
+        if S["active"] is self: S["active"] = panels[-1] if panels else None
+        _publish()
+    def __repr__(self): return f"<Panel {self.id}: {', '.join(l.name for l in self.layers) or 'empty'}>"
+
+
+panels = []
+S = {"active": None, "hold": 0}
+
+
+def layer(name):
+    """Finds a layer by name or id on any map."""
+    for p in [S["active"], *panels]:
+        for l in reversed(p.layers if p else []):
+            if name in (l.id, l.name): return l
+    raise KeyError(f"No layer called {name!r}")
+
+
+def _granule(l):
+    f = l.field
+    g = f.meta.get("granule") if f is not None else None
+    if g is None: return None
+    if not hasattr(g, "_desc"):
+        g._id_ = f"g{id(g):x}"
+        g._desc = {"id": g._id_, "name": g.name, "axis": g.axis, "coords": [round(float(x), 4) for x in g.coords], "bands": g.bands}
+    GRANULES[g._id_] = g
+    return g._desc
+
+
+GRANULES = {}
+
+
+def state():
+    gs, out = {}, []
+    for p in panels:
+        ls = []
+        for l in p.layers:
+            d = {"id": l.id, **l._s}; g = _granule(l)
+            if g: gs[g["id"]] = g; d["granule"] = g["id"]; d["channel"] = l.field.meta["channel"]
+            ls.append(d)
+        out.append({"id": p.id, "layers": ls})
+    return {"panels": out, "active": S["active"].id if S["active"] else None, "granules": gs}
+
+
+def _publish():
+    if S["hold"]: return
+    try:
+        from IPython.display import publish_display_data
+        from IPython import get_ipython
+    except ImportError: return
+    if get_ipython() is not None and os.environ.get("STUDIO_KERNEL"): publish_display_data({MIME: state()})
+
+
+def new_map():
+    """Starts an empty map and makes it the active one."""
+    p = Panel(); panels.append(p); S["active"] = p; _publish(); return p
+
+
+def clear():
+    """Removes every map."""
+    panels.clear(); S["active"] = None; _publish()
+
+
+def _target(new): return new_map() if new or S["active"] is None else S["active"]
+
+
+def _add(spec, fields, new, name=None):
+    S["hold"] += 1
+    try:
+        p = _target(new)
+        if name: spec["name"] = name
+        l = Layer(p, {"opacity": 1.0, "visible": True, **spec}, fields); p.layers.append(l)
+    finally: S["hold"] -= 1
+    _publish(); return l
+
+
+def show(field, cmap=None, range=None, name=None, opacity=1.0, new=False):
+    """Draws a Field on the map, or a list of Fields as an animation. Returns a Layer.
+
+    cmap: a color table name (see cmaps()).  range: (low, high).  new=True opens another map.
+    """
+    from .data import Granule, Collection
+    if isinstance(field, Granule): field = field[field._key(list(field.bands)[-1]) if field.bands else float(field.coords[len(field.coords) // 2])]
+    if isinstance(field, Collection): raise TypeError(f"This file has several fields. Pick one, for example show(file[{field.keys()[0]!r}])")
+    fs = list(field) if isinstance(field, (list, tuple)) else [field]
+    if not fs or not all(isinstance(f, Field) for f in fs): raise TypeError("show() needs a Field, or a list of Fields for an animation")
+    if range is not None and not range[1] > range[0]: raise ValueError("range needs (low, high)")
+    c, r = _style(fs[-1], cmap, range); c, rgb = _table(c)
+    return _add({"kind": "image", "name": fs[-1].name, "unit": fs[-1].unit, "cmap": c, "rgb": rgb, "range": r, "opacity": float(opacity), "frames": [_frame(f) for f in fs]}, fs, new, name)
+
+
+def rgb(red, green, blue, ranges=None, gamma=1.0, name="RGB", new=False):
+    """Combines three Fields into a color image. ranges is three (low, high) pairs; reversed pairs are fine."""
+    fs = (red, green, blue)
+    if len({f.shape for f in fs}) > 1:
+        n = min(f.shape[0] for f in fs); small = next(f for f in fs if f.shape[0] == n); out = []
+        for f in fs:
+            k = f.shape[0] / n
+            if abs(k - round(k)) > 0.02 or abs(f.shape[1] / small.shape[1] - k) > 0.05: raise ValueError(f"These fields do not line up: {', '.join(str(f.shape) for f in fs)}. Load them at the same detail.")
+            k = round(k); out.append(f if k == 1 else small.like(f.values[: n * k, : small.shape[1] * k].reshape(n, k, small.shape[1], k).mean((1, 3)), f.name, f.unit))
+        fs = out
+    rs = [[float(a) for a in r] for r in (ranges or [_auto(f) for f in fs])]
+    fr = [_frame(f) for f in fs]
+    return _add({"kind": "rgb", "name": name, "unit": None, "ranges": rs, "gamma": float(gamma), "labels": [f.name for f in fs], "frames": [{**fr[0], "values": [x["values"] for x in fr]}]}, [fs[0]], new, name)
+
+
+def contour(field, levels=10, color=None, cmap=None, width=1.4, name=None, labels=True, new=False):
+    """Contour lines. levels is a count, or a list of values."""
+    import contourpy
+    f = field; k = max(1, int(np.ceil(max(f.shape) / 700))); v = f.values[::k, ::k]
+    lv = np.asarray(levels, float) if np.iterable(levels) else None
+    if lv is None:
+        from matplotlib.ticker import MaxNLocator
+        lv = MaxNLocator(int(levels)).tick_values(*np.nanpercentile(v, [1, 99]))
+    gen = contourpy.contour_generator(z=np.ma.masked_invalid(v)); la, lo = f.lat[::k, ::k], f.lon[::k, ::k]
+    from scipy.ndimage import map_coordinates
+    feats = []
+    for z in lv:
+        for ln in gen.lines(float(z)):
+            if len(ln) < 6: continue
+            c = [ln[:, 1], ln[:, 0]]; y = map_coordinates(la, c, order=1, mode="nearest"); x = map_coordinates(lo, c, order=1, mode="nearest"); ok = np.isfinite(x) & np.isfinite(y)
+            if ok.sum() > 1: feats.append({"z": float(z), "xy": np.round(np.c_[x[ok], y[ok]], 4).tolist()})
+    s = {"kind": "contour", "name": name or f"{f.name} contours", "unit": f.unit, "range": [float(lv.min()), float(lv.max())], "color": color, "width": float(width), "labels": bool(labels), "frames": [{"time": f.time, "lines": _blob(np.frombuffer(json.dumps(feats).encode(), "u1"))}]}
+    if color is None: s["cmap"], s["rgb"] = _table(cmap or "viridis"); s["range"] = s["range"] if lv.max() > lv.min() else [lv.min() - 1, lv.max() + 1]
+    return _add(s, [f], new, name)
+
+
+def points(lat, lon=None, values=None, text=None, cmap="viridis", range=None, size=6, color=None, name="Points", unit=None, new=False):
+    """Dots or labels at locations. Also accepts a pandas table that has lat and lon columns."""
+    if hasattr(lat, "columns"):
+        t = lat; col = {c.lower(): c for c in t.columns}
+        def pick(*n): return next((t[col[x]] for x in n if x in col), None)
+        v = values; lat, lon = pick("lat", "latitude"), pick("lon", "long", "longitude")
+        if lat is None or lon is None: raise ValueError("The table needs lat and lon columns")
+        if isinstance(v, str): name, values = (v if name == "Points" else name), t[v]
+        if isinstance(text, str) and text in t.columns: text = t[text]
+    la, lo = np.atleast_1d(np.asarray(lat, float)), np.atleast_1d(np.asarray(lon, float)); n = len(la)
+    v = None if values is None else np.atleast_1d(np.asarray(values, float))
+    tx = None if text is None else [text] * n if isinstance(text, str) else [str(x) for x in text]
+    ok = np.isfinite(la) & np.isfinite(lo)
+    d = [{"p": [round(float(lo[i]), 5), round(float(la[i]), 5)], "v": None if v is None or not np.isfinite(v[i]) else float(v[i]), "t": tx[i] if tx else None} for i in np.where(ok)[0]]
+    s = {"kind": "points", "name": name, "unit": unit, "size": float(size), "color": color, "frames": [{"time": None, "points": _blob(np.frombuffer(json.dumps(d).encode(), "u1"))}]}
+    if v is not None and color is None:
+        s["cmap"], s["rgb"] = _table(cmap); r = range or np.nanpercentile(v, [2, 98]); s["range"] = [float(r[0]), float(r[1]) if r[1] > r[0] else float(r[0]) + 1]
+    return _add(s, None, new, name)
+
+
+def line(lat, lon, color="#ffd23f", width=2.5, name="Line", new=False):
+    """A path, such as a storm track or a satellite's orbit."""
+    c = np.round(np.c_[np.asarray(lon, float), np.asarray(lat, float)], 5)
+    return _add({"kind": "contour", "name": name, "unit": None, "color": color, "width": float(width), "labels": False, "frames": [{"time": None, "lines": _blob(np.frombuffer(json.dumps([{"z": 0, "xy": c.tolist()}]).encode(), "u1"))}]}, None, new, name)
+
+
+def wind(u, v, style="flow", name="Wind", color=None, new=False):
+    """Wind from eastward and northward parts. style is "flow" (moving particles) or "barbs"."""
+    if u.shape != v.shape: raise ValueError("u and v need the same size")
+    if style not in ("flow", "barbs"): raise ValueError('style can be "flow" or "barbs"')
+    la, lo = u.lat, u.lon
+    step = max(0.25, float(np.nanmax(la) - np.nanmin(la)) / 180)
+    if np.allclose(la[:, 0], la[:, -1], atol=1e-3) and np.allclose(lo[0], lo[-1], atol=1e-3):
+        k = max(1, round(step / max(1e-6, abs(float(la[1, 0] - la[0, 0]))))); s = np.s_[::k, ::k]
+        o = np.unique(lo[0, ::k], return_index=True)[1]; y, x = la[::k, 0], lo[0, ::k][o]; uu, vv = u.values[s][:, o], v.values[s][:, o]
+        if y[0] < y[-1]: y, uu, vv = y[::-1], uu[::-1], vv[::-1]
+    else:
+        a, b = u.regrid(step), v.regrid(step); y, x, uu, vv = a.lat[:, 0], a.lon[0], a.values, b.values
+    g = np.stack([uu, vv], -1).astype("<f4"); g[~np.isfinite(g).all(-1)] = -1e30; h, w = uu.shape
+    return _add({"kind": "wind", "name": name, "unit": u.unit or "m/s", "style": style, "color": color, "frames": [{"time": u.time, "uv": _blob(g), "w": w, "h": h, "west": float(x[0]), "east": float(x[-1]), "north": float(y[0]), "south": float(y[-1])}]}, None, new, name)
+
+
+# ---------- charts
+def _chart(spec):
+    from IPython.display import publish_display_data
+    publish_display_data({CHART: spec, "text/plain": f"<{spec['kind']} chart: {spec.get('title', '')}>"})
+
+
+def _n(a): return [None if not np.isfinite(x) else float(f"{x:.6g}") for x in np.asarray(a, float)]
+
+
+def plot_spectrum(granule, *places, pixel=None):
+    """The spectrum at one or more (lat, lon) places."""
+    ls = []
+    for p in ([None] if pixel is not None else places):
+        x, y = granule.spectrum(pixel=pixel) if p is None else granule.spectrum(*p)
+        o = np.argsort(x); ls.append({"name": "pixel {}, {}".format(*pixel) if p is None else f"{p[0]:.2f}, {p[1]:.2f}", "x": _n(x[o]), "y": _n(y[o])})
+    _chart({"kind": "line", "title": f"{granule.name} spectrum", "x": "Wavenumber (cm⁻¹)" if granule.axis == "wavenumber" else "Wavelength (µm)", "y": "Brightness temperature (K)" if granule.axis == "wavenumber" else "Value", "lines": ls})
+
+
+def histogram(field, bins=80):
+    """How many pixels have each value."""
+    n, e = np.histogram(field.values[np.isfinite(field.values)], bins)
+    _chart({"kind": "bar", "title": field.name, "x": f"{field.unit or 'Value'}", "y": "Pixels", "edges": _n(e), "counts": n.tolist()})
+
+
+def scatter(a, b, bins=160):
+    """Density plot of one field against another, with their correlation."""
+    if a.shape != b.shape: raise ValueError("Both fields need the same size")
+    ok = np.isfinite(a.values) & np.isfinite(b.values); x, y = a.values[ok], b.values[ok]
+    if len(x) < 2: raise ValueError("These fields have no pixels in common")
+    h, ex, ey = np.histogram2d(x, y, bins, [np.percentile(x, [0.1, 99.9]), np.percentile(y, [0.1, 99.9])])
+    _chart({"kind": "density", "title": f"Correlation {np.corrcoef(x, y)[0, 1]:.3f}", "x": f"{a.name} {a.unit or ''}", "y": f"{b.name} {b.unit or ''}", "counts": h.T.astype(int).ravel().tolist(), "nx": bins, "ny": bins, "xr": [float(ex[0]), float(ex[-1])], "yr": [float(ey[0]), float(ey[-1])]})
+
+
+def sample_line(field, start, end, n=250):
+    """(distance in km, values) along a straight map line between two (lat, lon) points."""
+    from scipy.spatial import cKDTree
+    la, lo = np.linspace(start[0], end[0], n), np.linspace(start[1], end[1], n); k = np.cos(np.radians(la.mean()))
+    ok = np.isfinite(field.lat) & np.isfinite(field.lon)
+    d, i = cKDTree(np.c_[field.lat[ok], field.lon[ok] * k]).query(np.c_[la, lo * k]); v = field.values[ok][i].astype(float); v[d > 0.5] = np.nan
+    step = np.hypot(np.diff(la), np.diff(lo) * np.cos(np.radians((la[1:] + la[:-1]) / 2))) * 111.195
+    return np.r_[0, np.cumsum(step)], v
+
+
+def transect(start, end, *fields):
+    """Values along a line between two (lat, lon) points."""
+    ls = [{"name": f.name, **dict(zip("xy", map(_n, sample_line(f, start, end))))} for f in fields]
+    _chart({"kind": "line", "title": "Transect", "x": "Distance (km)", "y": fields[0].unit or "Value", "lines": ls})

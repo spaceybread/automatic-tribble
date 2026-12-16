@@ -1,0 +1,122 @@
+[
+ {
+  "group": "From the McIDAS-V guide",
+  "name": "Real-time infrared",
+  "about": "example18.py: storm zone infrared with the ABI temperature colors",
+  "code": "data = adde('adde.ucar.edu', 'RTGOESR', 'M1C14', unit='TEMP')\nshow(data, cmap='ABI IR Temperature', range=(220, 300))"
+ },
+ {
+  "group": "From the McIDAS-V guide",
+  "name": "Sandwich: cold tops over visible",
+  "about": "sandwich_example.py: infrared color only where storms are tall, over the visible picture",
+  "code": "visible = goes(2)\nir = goes(13)\nshow(visible, cmap='Gray scale', range=(0, 60))\nshow(ir.where(ir < 235), cmap='turbo_r', range=(195, 235), opacity=0.65)"
+ },
+ {
+  "group": "From the McIDAS-V guide",
+  "name": "Choose a band, make a loop",
+  "about": "user-band.py and image-movie.py: press Play when it is ready",
+  "code": "band = 9\nloop = goes(band, frames=8, detail='quick')\nshow(loop, cmap='ABI_WV_8-10', range=(163, 330))"
+ },
+ {
+  "group": "From the McIDAS-V guide",
+  "name": "Band difference with a histogram",
+  "about": "Formulas tutorial: the split window shows moisture and dust",
+  "code": "split = goes(13) - goes(15)\nshow(split, range=(-4, 8), name='10.3 minus 12.3 µm')\nhistogram(split)"
+ },
+ {
+  "group": "From the McIDAS-V guide",
+  "name": "Airmass color picture",
+  "about": "Satellite Imagery tutorial: four bands in one image. Reds are dry, greens are tropical",
+  "code": "wv6, wv7, o3, ir = goes(8), goes(10), goes(12), goes(13)\nrgb(wv6 - wv7, o3 - ir, wv6, ranges=[(-26.2, 0.6), (-43.2, 6.7), (243.9, 208.5)], name='Airmass')"
+ },
+ {
+  "group": "From the McIDAS-V guide",
+  "name": "True color from VIIRS",
+  "about": "JPSS tutorial: red, green and blue bands from a polar orbiter, with no bow-tie gaps",
+  "code": "v = sample('viirs')\nrgb(v['M5'], v['M4'], v['M3'], ranges=[(0, 0.9)] * 3, gamma=2.0, name='VIIRS true color', new=True)"
+ },
+ {
+  "group": "From the McIDAS-V guide",
+  "name": "True color from MODIS",
+  "about": "Polar Satellite tutorial: bands 1, 4 and 3",
+  "code": "m = sample('modis')\nrgb(m['B1'], m['B4'], m['B3'], ranges=[(0, 0.9)] * 3, gamma=2.0, name='MODIS true color', new=True)"
+ },
+ {
+  "group": "From the McIDAS-V guide",
+  "name": "Greenness of vegetation",
+  "about": "HYDRA tutorial: NDVI from two MODIS bands",
+  "code": "m = sample('modis')\nred, nir = m['B1'], m['B2']\nndvi = (nir - red) / (nir + red)\nshow(ndvi, cmap='RdYlGn', range=(-0.2, 0.9), name='NDVI', new=True)"
+ },
+ {
+  "group": "From the McIDAS-V guide",
+  "name": "Forecast: pressure and temperature",
+  "about": "Gridded Data tutorial: GFS sea-level pressure contours over temperature",
+  "code": "g = gfs()\nt = g.get('Temperature_isobaric', level=85000) - 273.15\nshow(t, cmap='RdYlBu_r', range=(-30, 30), name='850 hPa temperature (°C)')\np = g.get('Pressure_reduced_to_MSL_msl') / 100\ncontour(p, levels=range(960, 1049, 4), color='#ffffff', name='Sea-level pressure')"
+ },
+ {
+  "group": "From the McIDAS-V guide",
+  "name": "Jet stream",
+  "about": "Gridded Data tutorial: wind speed with moving streamlines",
+  "code": "g = gfs()\nu = g.get('u-component_of_wind_isobaric', level=25000)\nv = g.get('v-component_of_wind_isobaric', level=25000)\nshow(np.hypot(u, v), cmap='magma', range=(20, 80), name='Wind speed at 250 hPa')\nwind(u, v, name='Wind at 250 hPa')"
+ },
+ {
+  "group": "From the McIDAS-V guide",
+  "name": "Earthquakes this week",
+  "about": "Display catalogue: points from a table, live from the USGS",
+  "code": "import pandas as pd\nquakes = pd.read_csv('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_week.csv')\npoints(quakes, values='mag', cmap='magma_r', range=(4.5, 7), size=7, name='Magnitude')\nquakes[['time', 'place', 'mag']].head()"
+ },
+ {
+  "group": "HYDRA2",
+  "name": "Sounder spectrum",
+  "about": "AIRS sees 2,378 channels. Two places, two spectra",
+  "code": "a = sample('airs')\nshow(a[900.0], cmap='ABI IR Temperature', range=(200, 310), new=True)\nlat, lon = a[900.0].lat, a[900.0].lon\nplot_spectrum(a, (lat[60, 45], lon[60, 45]), (lat[110, 20], lon[110, 20]))"
+ },
+ {
+  "group": "HYDRA2",
+  "name": "On-line minus off-line",
+  "about": "HYDRA tutorial: 746.01 minus 746.97 cm⁻¹ brings out low-level moisture",
+  "code": "a = sample('airs')\nshow(a[746.01] - a[746.97], name='746.01 minus 746.97 cm⁻¹', new=True)"
+ },
+ {
+  "group": "HYDRA2",
+  "name": "Sulfur dioxide test",
+  "about": "2025 demo: CrIS 1345 minus 1325 cm⁻¹, near zero unless a volcano has erupted",
+  "code": "c = sample('cris')\nso2 = c[1345.0] - c[1325.0]\nshow(so2, range=(-10, 10), name='SO₂ difference', new=True)"
+ },
+ {
+  "group": "HYDRA2",
+  "name": "Sounder acting as an imager",
+  "about": "2025 demo: average CrIS from 1517.5 to 1726.875 to imitate ABI band 8",
+  "code": "c = sample('cris')\nshow(c.broadband(1517.5, 1726.875), cmap='ABI_WV_8-10', range=(163, 330), new=True)"
+ },
+ {
+  "group": "HYDRA2",
+  "name": "Scatter against a difference",
+  "about": "HYDRA tutorial: band 31 against 31 minus 32 separates thin cloud from clear sky",
+  "code": "m = sample('modis')\nb31 = m['B31']\ndiff = b31 - m['B32']\nshow(b31, new=True)\nshow(diff, range=(-2, 5), name='B31 minus B32', new=True)\nscatter(b31, diff)"
+ },
+ {
+  "group": "Python does the rest",
+  "name": "Count storms with SciPy",
+  "about": "Label separate cold cloud tops and mark the biggest",
+  "code": "from scipy import ndimage\nir = goes(13)\nshow(ir, cmap='Gray scale', range=(200, 310))\nblobs, n = ndimage.label(ndimage.gaussian_filter(np.nan_to_num(ir.values, nan=300), 1) < 225)\nsize = ndimage.sum_labels(np.ones(ir.shape), blobs, range(1, n + 1))\ntop = np.argsort(size)[::-1][:8] + 1\ncenters = np.array(ndimage.center_of_mass(blobs > 0, blobs, top)).round().astype(int)\npoints(ir.lat[tuple(centers.T)], ir.lon[tuple(centers.T)], text=[f'{int(size[k - 1])} px' for k in top], color='#ffd23f', name='Largest cold tops')\nprint(n, 'separate cold cloud tops')"
+ },
+ {
+  "group": "Python does the rest",
+  "name": "Cloud types with scikit-learn",
+  "about": "Group pixels by four bands, with no labels given",
+  "code": "from sklearn.cluster import MiniBatchKMeans\nbands = [goes(b, detail='quick') for b in (8, 11, 13, 15)]\nX = np.stack([b.values.ravel() for b in bands], 1)\nok = np.isfinite(X).all(1)\nkind = np.full(len(X), np.nan)\nmodel = MiniBatchKMeans(6, random_state=0, n_init=1).fit(X[ok])\norder = np.argsort(np.argsort(model.cluster_centers_[:, 2]))\nkind[ok] = order[model.labels_]\nshow(bands[2].like(kind.reshape(bands[2].shape), 'Cloud groups, cold to warm', None), cmap='Set2', range=(0, 5))"
+ },
+ {
+  "group": "Python does the rest",
+  "name": "Sharpen edges with JAX",
+  "about": "Compile a gradient filter and run it on live data",
+  "code": "import jax, jax.numpy as jnp\n\n@jax.jit\ndef edges(z):\n    gy, gx = jnp.gradient(jnp.nan_to_num(z, nan=jnp.nanmean(z)))\n    return jnp.hypot(gx, gy)\n\nshow(goes(13).apply(edges), cmap='inferno', range=(0, 12), name='Temperature gradient')"
+ },
+ {
+  "group": "Python does the rest",
+  "name": "Teach a network with TensorFlow",
+  "about": "Learn to estimate one infrared band from two others, and map where it is wrong",
+  "code": "import tensorflow as tf\ntf.keras.utils.set_random_seed(0)\na, b, target = goes(8, detail='quick'), goes(15, detail='quick'), goes(13, detail='quick')\nX = np.stack([a.values, b.values], -1).reshape(-1, 2)\ny = target.values.ravel()\nok = np.isfinite(X).all(1) & np.isfinite(y)\nnorm = lambda z: (z - 260) / 30\nnet = tf.keras.Sequential([tf.keras.Input((2,)), tf.keras.layers.Dense(24, 'relu'), tf.keras.layers.Dense(24, 'relu'), tf.keras.layers.Dense(1)])\nnet.compile('adam', 'mse')\nnet.fit(norm(X[ok]), norm(y[ok]), batch_size=4096, epochs=6, verbose=0)\nerror = np.full(len(y), np.nan)\nerror[ok] = net.predict(norm(X[ok]), batch_size=65536, verbose=0)[:, 0] * 30 + 260 - y[ok]\nshow(target.like(error.reshape(target.shape), 'Network error', 'K'), cmap='RdBu_r', range=(-5, 5))\nprint('Typical error', round(float(np.nanstd(error)), 2), 'K')"
+ }
+]
