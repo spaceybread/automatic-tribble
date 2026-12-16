@@ -17,7 +17,8 @@ Checked against the user guide, the 1.9 tutorials, the 2018 and 2025 demos and t
 - Yes: GFS fields, contours, wind as particles or barbs
 - Partly: cross sections. A transect works on 2-D fields. Vertical sections do not exist yet
 - No: isosurfaces, volumes, 3-D trajectories, Hovmöller, time-height, ensembles
-- No: Level II radar (sweeps, RHI, CAPPI, volumes)
+- Yes: NEXRAD Level II radar, live and archived: sweeps, every tilt and product, loops, composite, CAPPI, vertical slices
+- Partly: radar RHI is a slice drawn outward from the radar. 3-D radar volumes do not exist yet. Velocity is shown as measured, without unfolding speeds past the radar's limit
 - No: METAR station plots, RAOB soundings, Skew-T, profilers
 - No: fronts and drawing tools, flythrough, CALIPSO and CloudSat curtains, GLM
 - No: ADT
@@ -35,6 +36,8 @@ Checked against the user guide, the 1.9 tutorials, the 2018 and 2025 demos and t
 - HYDRA2's `CrIS_SDR_MultiSpectralData.getSpectrum(int[])` ignores the pixel and returns the first footprint. Its lookup by location can return a neighbouring footprint where scans overlap. `Engine.spectrumAt` indexes the footprint directly. A test checks image against spectrum.
 - HYDRA2 parses granule times in the computer's own time zone, so the engine runs in UTC.
 - Combined `GMODO-SVM...` VIIRS files open in HYDRA2 with no products. Studio reads them in Python.
+
+- `resources/nexradstns.csv` has wrong longitudes for radars west of Greenwich: it adds the minutes to the negative degrees (Fairbanks is at -146.498 and should be -147.502). Nothing in the source refers to it by name. Studio uses IDV's table.
 
 ## Not carried over
 McIDAS-V bundles (`.mcv`) do not open in this version.

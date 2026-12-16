@@ -4,6 +4,7 @@ from pathlib import Path
 import numpy as np
 from .engine import RUN, ROOT
 from .field import Field
+from .nexrad import PRODUCTS, RadarVolume
 
 MIME = "application/vnd.mcv.session+json"
 CHART = "application/vnd.mcv.chart+json"
@@ -102,7 +103,8 @@ def _auto(f, lo=2, hi=98):
 
 
 def _style(f, cmap, range):
-    n = f.name.lower()
+    n = f.name.lower(); p = f.meta.get("product") or f.meta.get("style")
+    if p: return cmap or PRODUCTS[p][3], [float(x) for x in range or PRODUCTS[p][4]]
     if cmap is None:
         if " - " in f.name: cmap = "RdBu_r"
         elif f.unit == "K": cmap = "ABI_WV_8-10" if "water vapor" in n else "ABI IR Temperature"
@@ -140,6 +142,33 @@ class Layer:
     def gamma(self): return self._s.get("gamma")
     @gamma.setter
     def gamma(self, g): self._set("gamma", float(g))
+    @property
+    def hide_below(self):
+        """Values under this are left empty, so weak radar echoes do not cover the map. None shows everything."""
+        return self._s.get("hide")
+    @hide_below.setter
+    def hide_below(self, v): self._set("hide", None if v is None else float(v))
+    def _sweep(self, product=None, tilt=None):
+        m = self.field.meta if self.field is not None else {}
+        if "radar" not in m: raise ValueError("This layer is not a radar sweep")
+        old = m["product"]; product = product or old; vs = [f.meta["radar"] for f in self.fields]; p = vs[-1]._product(product)
+        if tilt is None: at = vs[-1].tilts(old)[m["tilt"]]; tilt = min(range(len(vs[-1].tilts(p))), key=lambda i: abs(vs[-1].tilts(p)[i] - at))
+        fs = [v.get(p, int(tilt)) for v in vs]; self.fields = fs; self._s.update(name=fs[-1].name, unit=fs[-1].unit, frames=[_frame(f) for f in fs])
+        if p != old:
+            c, r = _style(fs[-1], None, None); self._s["cmap"], self._s["rgb"] = _table(c); self._s.update(range=r, hide=PRODUCTS[p][5])
+        _publish()
+    @property
+    def tilt(self):
+        """For radar: which sweep is shown, counting up from 0, the lowest."""
+        return self.field.meta.get("tilt") if self.field is not None else None
+    @tilt.setter
+    def tilt(self, t): self._sweep(tilt=t)
+    @property
+    def product(self):
+        """For radar: reflectivity, velocity, width, zdr, correlation or phase."""
+        return self.field.meta.get("product") if self.field is not None else None
+    @product.setter
+    def product(self, p): self._sweep(product=p)
     @property
     def field(self): return self.fields[-1] if self.fields else None
     @property
@@ -209,6 +238,8 @@ def state():
         for l in p.layers:
             d = {"id": l.id, **l._s}; g = _granule(l)
             if g: gs[g["id"]] = g; d["granule"] = g["id"]; d["channel"] = l.field.meta["channel"]
+            r = l.field.meta.get("radar") if l.field is not None else None
+            if r is not None: d["radar"] = {"site": r.site, "products": r.products, "tilts": r.tilts(l.product), "product": l.product, "tilt": l.tilt}
             ls.append(d)
         out.append({"id": p.id, "layers": ls})
     return {"panels": out, "active": S["active"].id if S["active"] else None, "granules": gs}
@@ -247,18 +278,19 @@ def _add(spec, fields, new, name=None):
 
 
 def show(field, cmap=None, range=None, name=None, opacity=1.0, new=False):
-    """Draws a Field on the map, or a list of Fields as an animation. Returns a Layer.
+    """Draws a Field or a radar scan on the map, or a list of them as an animation. Returns a Layer.
 
     cmap: a color table name (see cmaps()).  range: (low, high).  new=True opens another map.
     """
     from .data import Granule, Collection
     if isinstance(field, Granule): field = field[field._key(list(field.bands)[-1]) if field.bands else float(field.coords[len(field.coords) // 2])]
     if isinstance(field, Collection): raise TypeError(f"This file has several fields. Pick one, for example show(file[{field.keys()[0]!r}])")
-    fs = list(field) if isinstance(field, (list, tuple)) else [field]
+    fs = [f[f.products[0]] if isinstance(f, RadarVolume) else f for f in (field if isinstance(field, (list, tuple)) else [field])]
     if not fs or not all(isinstance(f, Field) for f in fs): raise TypeError("show() needs a Field, or a list of Fields for an animation")
     if range is not None and not range[1] > range[0]: raise ValueError("range needs (low, high)")
+    p = fs[-1].meta.get("product") or fs[-1].meta.get("style"); hide = PRODUCTS[p][5] if p else None
     c, r = _style(fs[-1], cmap, range); c, rgb = _table(c)
-    return _add({"kind": "image", "name": fs[-1].name, "unit": fs[-1].unit, "cmap": c, "rgb": rgb, "range": r, "opacity": float(opacity), "frames": [_frame(f) for f in fs]}, fs, new, name)
+    return _add({"kind": "image", "name": fs[-1].name, "unit": fs[-1].unit, "cmap": c, "rgb": rgb, "range": r, "opacity": float(opacity), "hide": hide, "frames": [_frame(f) for f in fs]}, fs, new, name)
 
 
 def rgb(red, green, blue, ranges=None, gamma=1.0, name="RGB", new=False):
@@ -386,3 +418,17 @@ def transect(start, end, *fields):
     """Values along a line between two (lat, lon) points."""
     ls = [{"name": f.name, **dict(zip("xy", map(_n, sample_line(f, start, end))))} for f in fields]
     _chart({"kind": "line", "title": "Transect", "x": "Distance (km)", "y": fields[0].unit or "Value", "lines": ls})
+
+
+def _slice_spec(volume, start, end, product="reflectivity", top=18.0):
+    p = volume._product(product); x, z, v = volume.slice(start, end, p, top); _, title, unit, cmap, r, hide = PRODUCTS[p]
+    if hide is not None: v = np.where(v < hide, np.nan, v)
+    v = np.round(v.astype(float), 1 if p in ("reflectivity", "velocity", "width", "phase") else 3)
+    return {"kind": "image", "title": f"{volume.site} {title.lower()}, {volume.time[:16].replace('T', ' ')} UTC", "x": "Distance (km)", "y": "Height (km)", "unit": unit, "rgb": _table(cmap)[1], "range": list(r),
+            "xr": [0.0, float(x[-1])], "yr": [0.0, float(top)], "nx": len(x), "ny": len(z), "values": [None if n else float(a) for a, n in zip(v.ravel(), np.isnan(v).ravel())]}
+
+
+def plot_slice(volume, start, end, product="reflectivity", top=18.0):
+    """A vertical slice through a radar scan, between two (lat, lon) points. top is in km."""
+    if not isinstance(volume, RadarVolume): raise TypeError("plot_slice() needs a radar scan, such as radar('KTLX')")
+    _chart(_slice_spec(volume, start, end, product, top))

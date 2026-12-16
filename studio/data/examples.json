@@ -66,6 +66,30 @@
   "code": "import pandas as pd\nquakes = pd.read_csv('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_week.csv')\npoints(quakes, values='mag', cmap='magma_r', range=(4.5, 7), size=7, name='Magnitude')\nquakes[['time', 'place', 'mag']].head()"
  },
  {
+  "group": "Radar",
+  "name": "Radar now",
+  "about": "The newest scan from Oklahoma City. Change KTLX to any NEXRAD station",
+  "code": "scan = radar('KTLX')\nshow(scan)"
+ },
+ {
+  "group": "Radar",
+  "name": "Moore tornado, 20 May 2013",
+  "about": "Rain beside wind. Red next to green is the rotation. Then a slice through the storm",
+  "code": "scan = radar('KTLX', '2013-05-20 20:17')\nshow(scan)\nshow(scan['velocity'], new=True)\nplot_slice(scan, (35.15, -97.95), (35.45, -97.40))"
+ },
+ {
+  "group": "Radar",
+  "name": "Storm loop",
+  "about": "Six scans of the strongest echo at any height. Press Play",
+  "code": "scans = radar('KTLX', '2013-05-20 20:17', frames=6)\nshow([s.composite() for s in scans])"
+ },
+ {
+  "group": "Radar",
+  "name": "One height through a storm (CAPPI)",
+  "about": "Every pixel at 5 km above sea level, blended between tilts",
+  "code": "scan = radar('KTLX', '2013-05-20 20:17')\nshow(scan.cappi(5))"
+ },
+ {
   "group": "HYDRA2",
   "name": "Sounder spectrum",
   "about": "AIRS sees 2,378 channels. Two places, two spectra",

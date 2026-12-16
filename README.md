@@ -2,10 +2,21 @@
 
 A modern front end for McIDAS-V. McIDAS-V reads, calibrates and navigates the data. Everything else is new: the maps, the interface and the scripting, which is ordinary Python.
 
-    ./setup.sh     # once
-    ./studio.sh    # prints the link to open
+## Install
+1. Get Python 3.11 or 3.12, Node.js, Ant, and JDK 21 with JavaFX ([Azul Zulu "JDK FX"](https://www.azul.com/downloads/?package=jdk-fx)).
+2. Build McIDAS-V in a folder next to this one. Studio reads its jars and changes nothing in it.
 
-It needs JDK 21, Python 3.11 or 3.12, Node, and a built McIDAS-V (`ant jar`) in `../mcidasv`. Set `MCV_DIST` if it is elsewhere. Maps come from OpenFreeMap over the internet. Offline you get simple outlines.
+       git clone https://github.com/mcidasv/mcidasv.git ../mcidasv
+       (cd ../mcidasv && ant jar)
+
+3. Set up and start Studio.
+
+       ./setup.sh     # once
+       ./studio.sh    # prints the link to open
+
+If your McIDAS-V build is elsewhere, set `MCV_DIST` to its `dist` folder. Without one, radar still works but satellite and forecast data do not. Maps come from OpenFreeMap over the internet. Offline you get simple outlines.
+
+Some examples use practice files that are not in this repository. They are greyed out until `STUDIO_SAMPLES` points to a folder that holds them. The paths are listed in `mcv/data.py`.
 
 ## Four ways in, one Python session
 - **Explore**: buttons. Each one writes its Python into the notebook.
@@ -18,6 +29,9 @@ ir = goes(13)                                   # latest GOES-East infrared
 show(ir.where(ir < 235), cmap='turbo_r')        # only the cold tops
 m = load('MYD021KM.A2014254.2035.hdf')          # HYDRA2 readers
 show(m['B31'] - m['B32'])
+scan = radar('KTLX', '2013-05-20 20:17')         # any NEXRAD radar, live or back to 1991
+show(scan['velocity'])
+plot_slice(scan, (35.15, -97.95), (35.45, -97.40))
 ```
 
 A `Field` is a numpy-like array that knows its latitude, longitude, unit and time.

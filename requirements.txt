@@ -17,3 +17,4 @@ httpx
 pytest
 jax
 tensorflow
+metpy

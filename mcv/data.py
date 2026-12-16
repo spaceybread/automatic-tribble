@@ -5,6 +5,7 @@ from pathlib import Path
 import numpy as np
 from .engine import engine, read, EngineError
 from .field import Field, _Nav
+from .nexrad import RadarVolume, is_level2
 
 ABI = {1: (0.47, "Haze"), 2: (0.64, "Visible"), 3: (0.86, "Vegetation"), 4: (1.37, "Cirrus"), 5: (1.61, "Snow and ice"), 6: (2.24, "Particles"), 7: (3.89, "Fire and fog"), 8: (6.17, "High water vapor"),
        9: (6.93, "Mid water vapor"), 10: (7.34, "Low water vapor"), 11: (8.44, "Cloud phase"), 12: (9.61, "Ozone"), 13: (10.3, "Clean infrared"), 14: (11.2, "Infrared"), 15: (12.3, "Dirty infrared"), 16: (13.3, "CO2")}
@@ -270,11 +271,12 @@ def sample(name):
 
 
 def open(*paths):
-    """Opens satellite or model data. Returns a Field, a Granule (many channels) or a Collection (many fields)."""
+    """Opens satellite or model data. Returns a Field, a Granule (many channels), a RadarVolume or a Collection (many fields)."""
     paths = [str(Path(p).expanduser()) if "://" not in str(p) else str(p) for p in (paths[0] if len(paths) == 1 and isinstance(paths[0], (list, tuple)) else paths)]
     for p in paths:
         if "://" not in p and not Path(p).exists(): raise FileNotFoundError(f"No file at {p}")
     n = Path(paths[0]).name
+    if len(paths) == 1 and "://" not in paths[0] and is_level2(paths[0]): return RadarVolume(Path(paths[0]).read_bytes(), n)
     if len(paths) == 1:
         for test, fn in ((re.match(r"G[MI]\w+-SV", n), _viirs), (re.match(r"OR_ABI-L(1b|2-CMIP)", n), _abi), (re.match(r"(PACE_OCI|AQUA_MODIS|.*VIIRS).*L2", n), _ocean)):
             if test:
