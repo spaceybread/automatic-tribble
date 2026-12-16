@@ -52,20 +52,33 @@ def page(studio, browser):
 def run(g, code): r = g.evaluate("""async c => { let err = null, text = ''; await studio.api.run(c, {history: false, on: m => { if (m.kind == 'error') err = m.content.evalue; if (m.kind == 'stream') text += m.content.text } }); return [err, text] }""", code); assert r[0] is None, r[0]; return r[1]
 def still(g): return g.evaluate("scrollY == 0 && document.documentElement.scrollTop == 0 && document.querySelector('header').getBoundingClientRect().top == 0")
 def drawn(g): g.wait_for_function("[...studio.views.values()].every(v => v.ready)", timeout=60000); g.wait_for_timeout(1500)
-def ink(g, i=0):
-    """How many different colors a map shows near its middle."""
-    return g.evaluate("""i => { const c = [...studio.views.values()][i].map.getCanvas(), o = document.createElement('canvas'); o.width = 120; o.height = 80; const x = o.getContext('2d'); x.drawImage(c, c.width * .2, c.height * .2, c.width * .6, c.height * .6, 0, 0, 120, 80); const d = x.getImageData(0, 0, 120, 80).data, s = new Set(); for (let k = 0; k < d.length; k += 4) s.add((d[k] >> 3) + ',' + (d[k + 1] >> 3) + ',' + (d[k + 2] >> 3)); return s.size }""", i)
+def vivid(g, i=0):
+    """The share of a map's middle, in percent, with strong color. The background map is gray, so this is the data."""
+    return g.evaluate("""i => { const c = [...studio.views.values()][i].map.getCanvas(), o = document.createElement('canvas'); o.width = 180; o.height = 120; const x = o.getContext('2d'); x.drawImage(c, c.width * .1, c.height * .1, c.width * .8, c.height * .8, 0, 0, 180, 120); const d = x.getImageData(0, 0, 180, 120).data; let n = 0; for (let k = 0; k < d.length; k += 4) n += Math.max(d[k], d[k + 1], d[k + 2]) - Math.min(d[k], d[k + 1], d[k + 2]) > 70; return n / d.length * 400 }""", i)
+
+
+def shows(g, percent, i=0, within=45):
+    """Waits for that much color. Machines without a graphics card can take many seconds over the first picture."""
+    end = time.time() + within
+    while (n := vivid(g, i)) <= percent:
+        assert time.time() < end, f"only {n:.2f}% of the map has color after {within} seconds"
+        g.wait_for_timeout(500)
+    return True
 
 
 def test_an_image_is_drawn_and_can_be_changed(page):
-    run(page, MAKE + "show(warm(0), cmap='turbo')"); drawn(page); assert ink(page) > 25; page.click("text=Change colors"); page.fill("#pop input", "gray scale"); page.locator("#pop .gal button").first.click(); page.wait_for_timeout(600); assert "ray" in run(page, "print(panels[0].layers[0].cmap)")
+    run(page, MAKE + "show(warm(0), cmap='turbo')"); drawn(page); assert shows(page, 20); page.click("text=Change colors"); page.fill("#pop input", "gray scale"); page.locator("#pop .gal button").first.click(); page.wait_for_timeout(600); assert "ray" in run(page, "print(panels[0].layers[0].cmap)")
+def test_an_empty_map_does_not_pass_for_a_picture(page):
+    """The check itself: hiding the layer must make it fail."""
+    run(page, MAKE + "l = show(warm(0), cmap='turbo')"); drawn(page); assert shows(page, 20); run(page, "l.visible = False"); page.wait_for_timeout(1500)
+    with pytest.raises(AssertionError, match="has color"): shows(page, 20, within=3)
 def test_a_loop_plays(page):
     run(page, MAKE + "show([warm(k) for k in range(4)])"); drawn(page); assert page.locator("#ticks button").count() == 4; a = page.text_content("#clock"); page.click("#play"); page.wait_for_function("a => document.querySelector('#clock').textContent != a", arg=a); page.click("#play")
 @pytest.mark.parametrize("code", ["isosurface(ball, 30, color='orange')", "isosurface(ball, 30, color_by=ball, opacity=0.5)", "volume_render(ball, range=(0, 60))", "path3d(np.linspace(38, 42, 30), np.linspace(-98, -92, 30), np.linspace(1, 12, 30), width=12)"])
 @pytest.mark.parametrize("globe", [True, False])
 def test_three_dimensions_are_drawn(page, code, globe):
     if page.evaluate("!!document.querySelector('#opts button[aria-pressed=true]') && document.querySelector('#opts button').getAttribute('aria-pressed') == 'true'") != globe: page.click("text=Globe")
-    run(page, MAKE + "new_map()\nlook(40, -95, zoom=5, tilt=55)"); drawn(page); before = ink(page); run(page, MAKE + code); drawn(page); assert ink(page) > before + 3 and page.evaluate("[...studio.views.values()][0].map.getPitch()") > 40
+    run(page, MAKE + "new_map()\nlook(40, -95, zoom=5, tilt=55)"); drawn(page); assert vivid(page) < 1; run(page, MAKE + code); drawn(page); assert shows(page, 2) and page.evaluate("[...studio.views.values()][0].map.getPitch()") > 40
 def test_a_flight_moves_the_camera_and_stops(page):
     run(page, MAKE + "isosurface(ball, 30)"); drawn(page); run(page, "fly(around=(40, -95), zoom=6, seconds=300)"); page.wait_for_selector(".fly"); a = page.evaluate("[...studio.views.values()][0].map.getBearing()"); page.wait_for_function("a => [...studio.views.values()][0].map.getBearing() != a", arg=a, timeout=45000); page.evaluate("document.querySelector('.fly').click()"); page.wait_for_function("!document.querySelector('.fly')", timeout=10000)
 def test_printed_text_is_never_lost(page):
@@ -75,10 +88,10 @@ def test_buttons_never_move_the_page(page):
     for i in range(12): page.evaluate("i => studio.nb && document.querySelector('#nbname') && studio.api && (window._r = import('/main.js'))", i); page.click("#addcode", force=True) if page.locator("#addcode").is_visible() else page.evaluate("document.querySelector('#addcode').click()"); assert still(page)
     page.evaluate("document.documentElement.scrollTop = 400; document.body.scrollTop = 400"); page.wait_for_timeout(200); assert still(page)
 def test_layouts_and_windows(page):
-    run(page, MAKE + "for k in range(4): show(warm(k), new=True)"); drawn(page)
+    run(page, MAKE + "for k in range(4): show(warm(k), cmap='turbo', new=True)"); drawn(page)
     for name in page.evaluate("Object.keys(studio.W.presets)"): page.evaluate("n => studio.W.preset(n)", name); page.wait_for_timeout(350); assert still(page); w = page.evaluate("studio.W.dock().groups.map(g => [g.api.width, g.api.height])"); assert all(a >= 30 and b >= 30 for a, b in w), (name, w)
     page.evaluate("studio.W.preset('Standard')"); page.wait_for_timeout(400); n = page.evaluate("studio.W.dock().panels.filter(p => p.id.startsWith('map:')).length"); assert n == 4
-    page.click("#bwin"); page.locator("#wmenu label", has_text="Layers").locator("input").uncheck(); page.wait_for_function("!studio.W.isOpen('layers')", timeout=5000); page.wait_for_timeout(600); page.keyboard.press("Escape"); page.reload(); page.wait_for_function("window.studio?.views.size == 4", timeout=60000); drawn(page); assert not page.evaluate("studio.W.isOpen('layers')") and ink(page, 0) > 10; page.evaluate("studio.W.preset('Standard')")
+    page.click("#bwin"); page.locator("#wmenu label", has_text="Layers").locator("input").uncheck(); page.wait_for_function("!studio.W.isOpen('layers')", timeout=5000); page.wait_for_timeout(600); page.keyboard.press("Escape"); page.reload(); page.wait_for_function("window.studio?.views.size == 4", timeout=60000); drawn(page); assert not page.evaluate("studio.W.isOpen('layers')") and all(shows(page, 10, k) for k in range(4)); page.evaluate("studio.W.preset('Standard')")
 def test_every_block_lesson_makes_python(page):
     page.evaluate("studio.go('blocks')"); page.wait_for_selector("#lesson option:nth-child(11)", state="attached", timeout=60000); n = page.locator("#lesson option").count() - 1; assert n == 10
     for i in range(n): page.select_option("#lesson", str(i)); page.wait_for_timeout(250); c = page.evaluate("studio.blocks().code()"); compile(c, f"lesson {i + 1}", "exec"); assert c.strip()
