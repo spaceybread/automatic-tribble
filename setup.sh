@@ -7,8 +7,8 @@ command -v npm >/dev/null || { echo "Node.js is needed: https://nodejs.org"; exi
 "$PY" -m venv .venv
 ./.venv/bin/pip install -q --disable-pip-version-check -r requirements.txt
 (cd web && npm ci && npm run build)
-# Only the satellite and forecast readers need Java and McIDAS-V, so these are warnings
+# Only some readers need Java and the data engine (McIDAS-V), so these are warnings
 J=${STUDIO_JAVA:-java}
-"$J" -version 2>&1 | grep -q 'version "2[1-9]' && command -v "${J}c" >/dev/null || echo "Note: JDK 21 or newer was not found. Satellite and forecast data need it. Radar works without it."
-ls "${MCV_DIST:-../mcidasv/dist}"/mcidasv-*.jar >/dev/null 2>&1 || echo "Note: no built McIDAS-V in ${MCV_DIST:-../mcidasv/dist}. Satellite and forecast data need it (see README.md). Radar works without it."
+"$J" -version 2>&1 | grep -q 'version "2[1-9]' && command -v "${J}c" >/dev/null || echo "Note: JDK 21 or newer was not found. Forecasts and satellite files need it. Live and past GOES images, radar, balloons, stations and orbits work without it."
+ls "${STUDIO_ENGINE:-../mcidasv/dist}"/mcidasv-*.jar >/dev/null 2>&1 || echo "Note: the data engine (a McIDAS-V build) is not in ${STUDIO_ENGINE:-../mcidasv/dist}. Forecasts and satellite files need it, see README.md. Live and past GOES images, radar, balloons, stations and orbits work without it."
 echo "Ready. Start it with ./studio.sh"

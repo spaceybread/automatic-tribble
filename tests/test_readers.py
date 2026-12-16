@@ -3,7 +3,7 @@ import os
 from pathlib import Path
 import numpy as np
 import pytest
-from mcv import data
+from weather import data
 
 S = Path(os.environ.get("STUDIO_SAMPLES", Path(__file__).resolve().parents[2] / "inquiries"))
 FILES = {"modis": "MOD02/MYD021KM.A2014254.2035.005.2014255172612.hdf", "airs": "2535/AIRS.2023.08.08.124.L1B.AIRS_Rad.v5.0.25.0.G23221105157.hdf",

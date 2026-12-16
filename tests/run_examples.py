@@ -15,12 +15,12 @@ def run(code):
         if m["msg_type"] == "stream" and c["name"] == "stdout": got["out"] += c["text"]
         if m["msg_type"] == "display_data":
             for k, v in c["data"].items():
-                if "mcv.chart" in k: got["charts"].append(v["kind"])
-                if "mcv.session" in k: got["state"] = v
+                if "weather.chart" in k: got["charts"].append(v["kind"])
+                if "weather.session" in k: got["state"] = v
     kc.execute_interactive(code, timeout=400, output_hook=hook, allow_stdin=False); return got
 
 
-run("import numpy as np\nimport mcv\nfrom mcv import *")
+run("import numpy as np\nimport weather\nfrom weather import *")
 for x in json.loads((R / "studio" / "data" / "examples.json").read_text()):
     if len(sys.argv) > 1 and sys.argv[1].lower() not in x["name"].lower(): continue
     run("clear()"); t = time.time(); g = run(x["code"]); n = sum(len(p["layers"]) for p in (g["state"] or {"panels": []})["panels"]); ok = not g["err"] and (n or g["charts"]); bad += not ok

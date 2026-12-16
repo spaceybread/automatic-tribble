@@ -2,7 +2,7 @@ import gzip
 from types import SimpleNamespace as NS
 import numpy as np
 import pytest
-from mcv import nexrad as R
+from weather import nexrad as R
 
 
 def fake(els=(0.5, 1.5, 3.0, 6.0), n=360, gates=400, start=40.0, value=lambda el, az, j: el * 10, skip=()):
@@ -52,7 +52,7 @@ def test_station_names():
     with pytest.raises(ValueError, match="four letters"): R.scans("../x")
     assert len(R.SITES) > 150 and -180 < R.SITES["KTLX"]["lon"] < -97
 def test_layer_changes_tilt_and_product():
-    from mcv import session as S
+    from weather import session as S
     v = fake(); l = S.show(v); assert l.tilt == 0 and l.hide_below == 5 and l.range == (-32, 94.5)
     l.tilt = 2; assert l.tilt == 2 and "3.0°" in l.name and S.state()["panels"][-1]["layers"][-1]["radar"]["tilts"] == [0.5, 1.5, 3.0, 6.0]
     S.clear()

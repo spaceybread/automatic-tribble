@@ -6,8 +6,8 @@ from .engine import RUN, ROOT
 from .field import Field
 from .nexrad import PRODUCTS, RadarVolume
 
-MIME = "application/vnd.mcv.session+json"
-CHART = "application/vnd.mcv.chart+json"
+MIME = "application/vnd.weather.session+json"
+CHART = "application/vnd.weather.chart+json"
 _cat = json.loads((ROOT / "studio" / "data" / "catalog.json").read_text())
 TABLES = {}
 for _t in _cat["tables"]: TABLES.setdefault(_t["name"], _t)
@@ -26,7 +26,7 @@ def _blob(a):
 
 
 def cmaps(search=""):
-    """Names of the color tables, McIDAS-V's and matplotlib's."""
+    """Names of the color tables, built in and matplotlib's."""
     import matplotlib
     return [n for n in [*TABLES, *matplotlib.colormaps] if search.lower() in n.lower()]
 
@@ -198,7 +198,7 @@ class Layer:
 
 class Panel:
     _n = 0
-    def __init__(self): Panel._n += 1; self.id, self.layers = f"p{Panel._n}", []
+    def __init__(self): Panel._n += 1; self.id, self.layers, self.view = f"p{Panel._n}", [], None
     def __getitem__(self, name):
         for l in reversed(self.layers):
             if l.name == name or l.id == name: return l
@@ -247,7 +247,7 @@ def state():
             if r is not None: d["radar"] = {"site": r.site, "products": r.products, "tilts": r.tilts(l.product), "product": l.product, "tilt": l.tilt}
             if l.field is not None and "grid" in l.field.meta: d["grid"] = len(l.field.meta["grid"].variables[l.field.meta["variable"]]["levels"]) > 1
             ls.append(d)
-        out.append({"id": p.id, "layers": ls})
+        out.append({"id": p.id, "layers": ls, "view": p.view})
     return {"panels": out, "active": S["active"].id if S["active"] else None, "granules": gs}
 
 
@@ -268,6 +268,12 @@ def new_map():
 def clear():
     """Removes every map."""
     panels.clear(); S["active"] = None; _publish()
+
+
+def look(lat, lon, zoom=4, tilt=0, turn=0):
+    """Points the active map at a place. zoom runs from 1 (whole globe) to about 10 (a city), tilt leans the view up to 75 degrees, turn is the compass direction at the top."""
+    if not (-90 <= lat <= 90 and -360 <= lon <= 360): raise ValueError("lat runs from -90 to 90 and lon from -180 to 180")
+    p = _target(False); n = (p.view or {"n": 0})["n"] + 1; p.view = {"n": n, "lat": float(lat), "lon": float(lon), "zoom": float(min(14, max(0, zoom))), "tilt": float(min(75, max(0, tilt))), "turn": float(turn)}; _publish()
 
 
 def _target(new): return new_map() if new or S["active"] is None else S["active"]
@@ -300,8 +306,18 @@ def show(field, cmap=None, range=None, name=None, opacity=1.0, new=False):
 
 
 def rgb(red, green, blue, ranges=None, gamma=1.0, name="RGB", new=False):
-    """Combines three Fields into a color image. ranges is three (low, high) pairs; reversed pairs are fine."""
-    fs = (red, green, blue)
+    """Combines three Fields into a color image. ranges is three (low, high) pairs; reversed pairs are fine. Three lists of the same length make a loop."""
+    if isinstance(red, (list, tuple)):
+        if not len(red) == len(green) == len(blue) > 0: raise ValueError("The three lists need the same length")
+        sets = [_line_up(*x) for x in zip(red, green, blue)]
+    else: sets = [_line_up(red, green, blue)]
+    last = sets[-1]; rs = [[float(a) for a in r] for r in (ranges or [_auto(f) for f in last])]; frames = []
+    for fs in sets: fr = [_frame(f) for f in fs]; frames.append({**fr[0], "values": [x["values"] for x in fr]})
+    return _add({"kind": "rgb", "name": name, "unit": None, "ranges": rs, "gamma": float(gamma), "labels": [f.name for f in last], "frames": frames}, [s[0] for s in sets], new, name)
+
+
+def _line_up(*fs):
+    """Brings three fields to the size of the smallest by averaging."""
     if len({f.shape for f in fs}) > 1:
         n = min(f.shape[0] for f in fs); small = next(f for f in fs if f.shape[0] == n); out = []
         for f in fs:
@@ -309,9 +325,7 @@ def rgb(red, green, blue, ranges=None, gamma=1.0, name="RGB", new=False):
             if abs(k - round(k)) > 0.02 or abs(f.shape[1] / small.shape[1] - k) > 0.05: raise ValueError(f"These fields do not line up: {', '.join(str(f.shape) for f in fs)}. Load them at the same detail.")
             k = round(k); out.append(f if k == 1 else small.like(f.values[: n * k, : small.shape[1] * k].reshape(n, k, small.shape[1], k).mean((1, 3)), f.name, f.unit))
         fs = out
-    rs = [[float(a) for a in r] for r in (ranges or [_auto(f) for f in fs])]
-    fr = [_frame(f) for f in fs]
-    return _add({"kind": "rgb", "name": name, "unit": None, "ranges": rs, "gamma": float(gamma), "labels": [f.name for f in fs], "frames": [{**fr[0], "values": [x["values"] for x in fr]}]}, [fs[0]], new, name)
+    return fs
 
 
 def contour(field, levels=10, color=None, cmap=None, width=1.4, name=None, labels=True, new=False):
@@ -336,7 +350,7 @@ def contour(field, levels=10, color=None, cmap=None, width=1.4, name=None, label
 
 
 def points(lat, lon=None, values=None, text=None, cmap="viridis", range=None, size=6, color=None, name="Points", unit=None, new=False, _move=True):
-    """Dots or labels at locations. Also accepts a pandas table that has lat and lon columns."""
+    """Dots or labels at locations. size can be one number or one per dot. Also accepts a pandas table that has lat and lon columns."""
     if hasattr(lat, "columns"):
         t = lat; col = {c.lower(): c for c in t.columns}
         def pick(*n): return next((t[col[x]] for x in n if x in col), None)
@@ -348,8 +362,9 @@ def points(lat, lon=None, values=None, text=None, cmap="viridis", range=None, si
     v = None if values is None else np.atleast_1d(np.asarray(values, float))
     tx = None if text is None else [text] * n if isinstance(text, str) else [str(x) for x in text]
     ok = np.isfinite(la) & np.isfinite(lo)
-    d = [{"p": [round(float(lo[i]), 5), round(float(la[i]), 5)], "v": None if v is None or not np.isfinite(v[i]) else float(v[i]), "t": tx[i] if tx else None} for i in np.where(ok)[0]]
-    s = {"kind": "points", "name": name, "unit": unit, "size": float(size), "color": color, "bounds": _bounds(la, lo) if _move else None, "frames": [{"time": None, "points": _blob(np.frombuffer(json.dumps(d).encode(), "u1"))}]}
+    big = np.broadcast_to(np.asarray(size, float), (n,)) if np.ndim(size) else None
+    d = [{**({"s": round(float(big[i]), 1)} if big is not None else {}), "p": [round(float(lo[i]), 5), round(float(la[i]), 5)], "v": None if v is None or not np.isfinite(v[i]) else float(v[i]), "t": tx[i] if tx else None} for i in np.where(ok)[0]]
+    s = {"kind": "points", "name": name, "unit": unit, "size": float(np.nanmedian(size)) if np.ndim(size) else float(size), "color": color, "bounds": _bounds(la, lo) if _move else None, "frames": [{"time": None, "points": _blob(np.frombuffer(json.dumps(d).encode(), "u1"))}]}
     if v is not None and color is None:
         s["cmap"], s["rgb"] = _table(cmap); r = range or np.nanpercentile(v, [2, 98]); s["range"] = [float(r[0]), float(r[1]) if r[1] > r[0] else float(r[0]) + 1]
     return _add(s, None, new, name)

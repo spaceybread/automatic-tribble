@@ -13,12 +13,12 @@ from mcp.types import ToolAnnotations
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "exports"
-GUIDE = """Weather and satellite data from McIDAS-V Studio: live GOES images, NEXRAD radar (live or any date since the 1990s), weather balloons, airport reports, the GFS forecast, satellite passes, and local satellite or model files.
+GUIDE = """Weather and satellite data from Weather Studio: live GOES images, NEXRAD radar (live or any date since the 1990s), weather balloons, airport reports, the GFS forecast, satellite passes, and local satellite or model files.
 
 Places are always latitude and longitude in degrees, with west and south negative. Times are UTC, like 2013-05-20 20:17. Leave the time out for the latest.
 Tools that fetch an image return a result_id. Pass it to sample_result, combine_results, draw_result or save_result to go further without fetching again.
 Pictures are for showing; quote numbers from the text part. State the data time with any answer, because the newest data can be some minutes old."""
-app = MCPServer("mcidasv-studio", title="McIDAS-V Studio", instructions=GUIDE, log_level="WARNING")
+app = MCPServer("weather-studio", title="Weather Studio", instructions=GUIDE, log_level="WARNING")
 LOCK, RESULTS, FILES, COUNT = threading.Lock(), {}, {}, [0]
 READ = ToolAnnotations(read_only_hint=True, open_world_hint=True)
 
@@ -79,7 +79,7 @@ def _title(f): return f"{f.name}{', ' + f.time[:16].replace('T', ' ') + ' UTC' i
 
 def _answer(f, picture, lat=None, lon=None, radius_km=None, how=None, **more):
     """The usual reply: an id, statistics, the value at the place, and a map."""
-    from mcv.render import map_png
+    from weather.render import map_png
     how = how or {}; d = {"result_id": _keep(f, **how), "name": f.name, "time": f.time, **more}; near = None
     if lat is not None:
         near = _near(f, lat, lon, radius_km); r, c = f.nearest(lat, lon); ok = _near_one(f, r, c, lat, lon); d["at_place"] = {"lat": lat, "lon": lon, "value": _r(f.values[r, c]) if ok else None, "unit": f.unit}; d["within_km"] = radius_km
@@ -102,10 +102,21 @@ def _pair(lat, lon):
 @tool()
 def satellite_image(band: Annotated[int, Arg(ge=1, le=16, description="GOES ABI band. 2 visible (daylight only), 7 fire and fog, 8-10 water vapor, 13 clean infrared (day and night)")] = 13,
                     satellite: Literal["east", "west"] = "east", area: Annotated[Literal["conus", "fulldisk", "meso1", "meso2"], Arg(description="conus is the US every 5 minutes, fulldisk the hemisphere every 10, meso are moving storm zones every minute")] = "conus",
-                    lat: Lat | None = None, lon: Lon | None = None, radius_km: Near = 500, images_ago: Annotated[int, Arg(ge=0, le=100, description="0 is the latest, 1 the one before it, and so on")] = 0, detail: Literal["quick", "standard", "full"] = "standard", picture: Pic = True):
-    """A recent GOES weather satellite image: brightness temperature in K for bands 7-16, reflectance in percent for 1-6. Below about 220 K in band 13 means tall storm tops. Give a place to zoom in and get its value."""
-    from mcv import goes
-    _pair(lat, lon); return _answer(goes(band, area, detail=detail, satellite=satellite, position=-images_ago), picture, lat, lon, radius_km if lat is not None else None)
+                    lat: Lat | None = None, lon: Lon | None = None, radius_km: Near = 500, time: Annotated[str | None, Arg(description="UTC time of a past image such as '2022-09-28 19:05', back to 2018. Leave out for the latest")] = None, detail: Literal["quick", "standard", "full"] = "standard", picture: Pic = True):
+    """A GOES weather satellite image, live or from any date since 2018: brightness temperature in K for bands 7-16, reflectance in percent for 1-6. Below about 220 K in band 13 means tall storm tops. Give a place to zoom in and get its value."""
+    from weather import goes
+    _pair(lat, lon); return _answer(goes(band, area, detail=detail, satellite=satellite, time=time), picture, lat, lon, radius_km if lat is not None else None)
+
+
+@tool()
+def natural_color_picture(lat: Lat | None = None, lon: Lon | None = None, radius_km: Near = 1500, time: Time = None, satellite: Literal["east", "west"] = "east", area: Literal["conus", "fulldisk", "meso1", "meso2"] = "conus", detail: Literal["quick", "standard", "full"] = "standard"):
+    """The Earth as the eye would see it, with clouds from infrared at night. Live or any date since 2018. Good for smoke, dust, snow, storms and eclipses. Picture only; use satellite_image for values."""
+    from weather.archive import image
+    from weather.render import rgb_png
+    from weather.sky import _eye, sun_height
+    _pair(lat, lon); s = image((2, 3, 1, 13), area, time, satellite, detail); d = {"name": f"Natural color, {s[0].name.split()[0]}", "time": s[0].time}
+    if lat is not None: h = float(np.degrees(np.arcsin(sun_height(lat, lon, s[0].time)))); d["sun_height_degrees"] = _r(h, 3)
+    return d, Image(data=rgb_png(_eye(*s), f"{d['name']}, {s[0].time[:16].replace('T', ' ')} UTC", lat, lon, radius_km if lat is not None else None), format="png")
 
 
 @tool()
@@ -113,7 +124,7 @@ def radar_scan(site: Annotated[str | None, Arg(description="NEXRAD station such 
                product: Annotated[Literal["reflectivity", "velocity", "width", "zdr", "correlation", "phase"], Arg(description="reflectivity (dBZ) is rain and hail; velocity (m/s) is wind, negative toward the radar; zdr and correlation help tell rain from hail or debris")] = "reflectivity",
                view: Annotated[Literal["sweep", "composite", "height"], Arg(description="sweep is one tilt, composite the strongest value at any height, height a level cut at height_km")] = "sweep", tilt: Annotated[int, Arg(ge=0, le=20, description="0 is the lowest sweep")] = 0, height_km: Annotated[float, Arg(gt=0, le=20)] = 5, radius_km: Near = 150, picture: Pic = True):
     """A weather radar scan, live or from the archive back to the 1990s. Above 40 dBZ is heavy rain, above 60 usually hail. Velocity is not unfolded, so very strong winds can appear with the wrong sign."""
-    from mcv.nexrad import PRODUCTS, SITES, radar
+    from weather.nexrad import PRODUCTS, SITES, radar
     _pair(lat, lon); far = lambda s: np.hypot(s["lat"] - lat, ((s["lon"] - lon + 180) % 360 - 180) * np.cos(np.radians(lat))) * 111.2
     if site is None:
         if lat is None: raise ToolError("Give a site, or lat and lon to find the nearest")
@@ -127,9 +138,9 @@ def radar_scan(site: Annotated[str | None, Arg(description="NEXRAD station such 
 @tool()
 def radar_slice(site: str, start_lat: Lat, start_lon: Lon, end_lat: Lat, end_lon: Lon, time: Time = None, product: Literal["reflectivity", "velocity", "width", "zdr", "correlation", "phase"] = "reflectivity", picture: Pic = True):
     """A vertical slice through a storm between two points, from one radar scan. Shows how tall it is and where the heavy core sits."""
-    from mcv.nexrad import radar
-    from mcv.render import chart_png
-    from mcv.session import _slice_spec
+    from weather.nexrad import radar
+    from weather.render import chart_png
+    from weather.session import _slice_spec
     v = radar(site, time); a, b = (start_lat, start_lon), (end_lat, end_lon); x, z, w = v.slice(a, b, product); d = {"station": v.site, "time": v.time, "length_km": _r(x[-1])}
     if np.isfinite(w).any():
         i, j = np.unravel_index(np.nanargmax(w), w.shape); d["strongest"] = {"value": _r(w[i, j]), "height_km": _r(z[i], 3), "distance_km": _r(x[j], 4)}
@@ -142,15 +153,15 @@ def radar_slice(site: str, start_lat: Lat, start_lon: Lon, end_lat: Lat, end_lon
 def sounding(lat: Lat | None = None, lon: Lon | None = None, station: Annotated[str | None, Arg(description="Balloon station such as KOUN. Leave out and give lat and lon for the nearest")] = None, time: Time = None,
              source: Annotated[Literal["balloon", "forecast"], Arg(description="balloon is measured, normally at 00 and 12 UTC; forecast is the GFS model over the exact place")] = "balloon", levels: Annotated[bool, Arg(description="Also return every level as a table")] = False, picture: Pic = True):
     """The state of the air overhead: temperature, dewpoint and wind with height, plus storm numbers such as CAPE, shear and lifted index, and a Skew-T picture."""
-    import mcv
-    from mcv.obs import BALLOONS
-    from mcv.plots import _skew_spec
-    from mcv.render import chart_png
+    import weather
+    from weather.obs import BALLOONS
+    from weather.plots import _skew_spec
+    from weather.render import chart_png
     _pair(lat, lon)
     if source == "forecast":
         if lat is None: raise ToolError("A forecast sounding needs lat and lon")
         s = _gfs().sounding(lat, lon, time)
-    elif station or lat is not None: s = mcv.sounding(station or (lat, lon), time)
+    elif station or lat is not None: s = weather.sounding(station or (lat, lon), time)
     else: raise ToolError("Give a station, or lat and lon")
     z = np.log(s.p); o = np.argsort(z); get = lambda a, q: _r(np.interp(np.log(q), z[o], a[o], np.nan, np.nan), 4); d = {"name": s.name, "time": s.time, "storm_numbers": s.indices, "standard_levels": []}
     for q in (1000, 925, 850, 700, 500, 300, 250, 200):
@@ -164,8 +175,8 @@ def sounding(lat: Lat | None = None, lon: Lon | None = None, station: Annotated[
 def surface_reports(lat: Lat | None = None, lon: Lon | None = None, radius_km: Near = 100, stations: Annotated[list[str] | None, Arg(description="Airport codes such as KMSN")] = None, time: Time = None,
                     states: Annotated[list[str] | None, Arg(description="US states to search, such as ['OK', 'TX']. Required with a past time")] = None, limit: Annotated[int, Arg(ge=1, le=200)] = 25):
     """Airport weather reports (METAR): temperature, dewpoint, wind, pressure and weather, nearest first. Live worldwide, or past times for named US states."""
-    import mcv
-    _pair(lat, lon); t = mcv.stations(time, states)
+    import weather
+    _pair(lat, lon); t = weather.stations(time, states)
     if stations: want = {x.upper() for x in stations}; t = t[t.id.isin(want | {x[1:] for x in want if len(x) == 4 and x[0] == "K"})]
     if lat is not None: t = t.assign(km=np.hypot(t.lat - lat, ((t.lon - lon + 180) % 360 - 180) * np.cos(np.radians(lat))) * 111.2).sort_values("km"); t = t if stations else t[t.km <= radius_km]
     elif not stations and not states: raise ToolError("Give a place, stations or states")
@@ -183,7 +194,7 @@ Level = Annotated[float | None, Arg(description="Pressure in hPa, such as 500 or
 def _gfs():
     """The forecast, opened again every half hour so it does not go stale."""
     import time
-    from mcv import gfs
+    from weather import gfs
     if "gfs" not in FILES or time.time() - FILES["gfs"][0] > 1800: FILES["gfs"] = (time.time(), gfs())
     return FILES["gfs"][1]
 
@@ -218,7 +229,7 @@ def forecast_map(field: Field, level: Level = None, time: Time = None, lat: Lat 
 @tool()
 def forecast_at(lat: Lat, lon: Lon, field: Field = "temperature", level: Level = None, start: Time = None, hours: Annotated[int, Arg(ge=0, le=384, description="How far to look ahead. 0 gives one time")] = 48):
     """The GFS forecast at one place as a series of values over time."""
-    ns = _which(field, level); g = _gfs(); v = g.variables[ns[0]]; i = g._time(v, start); from mcv.nexrad import _when; import datetime as dt
+    ns = _which(field, level); g = _gfs(); v = g.variables[ns[0]]; i = g._time(v, start); from weather.nexrad import _when; import datetime as dt
     ts = [_when(t) for t in v["times"]]; j = max(k for k, t in enumerate(ts) if t <= ts[i] + dt.timedelta(hours=hours)); a = []
     for n in ns:
         w = g.variables[n]
@@ -231,8 +242,8 @@ def forecast_at(lat: Lat, lon: Lon, field: Field = "temperature", level: Level =
 @tool()
 def forecast_section(field: Field, start_lat: Lat, start_lon: Lon, end_lat: Lat, end_lon: Lon, time: Time = None, top_hPa: Annotated[float, Arg(ge=10, le=900)] = 100, picture: Pic = True):
     """A vertical slice through the GFS forecast between two points, from the ground up. Good for jet streams and fronts."""
-    from mcv.plots import _section_spec
-    from mcv.render import chart_png
+    from weather.plots import _section_spec
+    from weather.render import chart_png
     if field == "wind_speed": raise ToolError("Use wind_east or wind_north for sections")
     s = _section_spec(_gfs(), FIELDS[field][0], (start_lat, start_lon), (end_lat, end_lon), time, None, top_hPa); v = np.array([np.nan if q is None else q for q in s["values"]]).reshape(s["ny"], s["nx"]); y, x = np.linspace(*s["yr"], s["ny"]), np.linspace(*s["xr"], s["nx"]); at = lambda p: {"value": _r(v[p]), "hPa": _r(np.exp(-y[p[0]]), 3), "distance_km": _r(x[p[1]], 4)}
     return {"title": s["title"], "unit": s["unit"], "length_km": _r(x[-1]), "highest": at(np.unravel_index(np.nanargmax(v), v.shape)), "lowest": at(np.unravel_index(np.nanargmin(v), v.shape))}, Image(data=chart_png(s), format="png") if picture else None
@@ -242,21 +253,21 @@ def forecast_section(field: Field, start_lat: Lat, start_lon: Lon, end_lat: Lat,
 @tool()
 def satellite_passes(satellite: Annotated[str, Arg(description="Name as on celestrak.org: SUOMI NPP, NOAA 20, NOAA 21, TERRA, AQUA, METOP-C, LANDSAT 9 ...")], lat: Lat, lon: Lon, days: Annotated[float, Arg(gt=0, le=14)] = 2, above_degrees: Annotated[float, Arg(ge=0, lt=90, description="Ignore passes lower in the sky than this")] = 5, start: Time = None):
     """When a satellite passes over a place: rise, highest point and set times, and how high it gets. Uses current orbits, good for about two weeks either side of today."""
-    from mcv import orbit
+    from weather import orbit
     o = orbit(satellite); d = o.passes(lat, lon, days, start, above_degrees); f = lambda t: f"{t:%Y-%m-%d %H:%M:%S} UTC"
     return {"satellite": o.name, "orbit_from": f"{o.epoch:%Y-%m-%d}", "passes": [{"rises": f(r.rises), "highest": f(r.highest), "sets": f(r.sets), "highest_elevation_degrees": r.elevation, "heading": r.heading} for r in d.itertuples()]}
 
 
 # ---------- files on this computer
 def _open(path):
-    import mcv
+    import weather
     p = str(Path(path).expanduser()) if "://" not in path else path
-    if p not in FILES: FILES[p] = mcv.load(p)
+    if p not in FILES: FILES[p] = weather.load(p)
     return FILES[p]
 
 
 def _pick(d, item):
-    from mcv import Field as F
+    from weather import Field as F
     if isinstance(d, F): return d
     if item is None: raise ToolError(f"Say which item. {json.dumps(_describe(d))[:900]}")
     if hasattr(d, "coords"): f = re.fullmatch(r"\d+(\.\d+)?", item.strip()); return d[float(item) if f else item]
@@ -264,7 +275,7 @@ def _pick(d, item):
 
 
 def _describe(d):
-    from mcv import Field as F, RadarVolume
+    from weather import Field as F, RadarVolume
     if isinstance(d, F): return {"kind": "image", "name": d.name, "unit": d.unit, "time": d.time, "size": [d.shape[1], d.shape[0]]}
     if isinstance(d, RadarVolume): return {"kind": "radar", "station": d.site, "time": d.time, "items": d.products, "tilts_degrees": d.tilts(d.products[0])}
     if hasattr(d, "coords"): return {"kind": "many channels", "name": d.name, "time": d.time, "channels": len(d.coords), "range": [_r(d.coords.min()), _r(d.coords.max())], "unit": "cm-1" if d.axis == "wavenumber" else "micrometers", "items": list(d.bands) or "any wavenumber in the range, such as 900"}
@@ -287,8 +298,8 @@ def file_image(path: str, item: Annotated[str | None, Arg(description="A band (B
 @tool(ToolAnnotations(read_only_hint=True, open_world_hint=False))
 def file_spectrum(path: str, lat: Lat, lon: Lon, low: Annotated[float | None, Arg(description="Only channels from here up, in the file's unit")] = None, high: float | None = None, picture: Pic = True):
     """The full spectrum at one place from a file with many channels, such as AIRS, CrIS, MODIS or PACE."""
-    from mcv.render import chart_png
-    from mcv.session import _n
+    from weather.render import chart_png
+    from weather.session import _n
     d = _open(path)
     if not hasattr(d, "spectrum"): raise ToolError("This file does not hold many channels")
     f = d[0 if d.bands else float(d.coords[len(d.coords) // 2])]; r, c = f.nearest(lat, lon)
@@ -329,9 +340,9 @@ def combine_results(a: Annotated[str, Arg(description="First result_id")], b: An
 
 
 @tool(ToolAnnotations(read_only_hint=True, open_world_hint=False))
-def draw_result(result_id: str, lat: Lat | None = None, lon: Lon | None = None, radius_km: Near = 300, color_table: Annotated[str | None, Arg(description="A McIDAS-V table such as 'ABI IR Temperature', or a matplotlib name such as 'turbo'")] = None, low: float | None = None, high: float | None = None, contours_from: Annotated[str | None, Arg(description="Another result_id to draw over it as lines")] = None, marks: Annotated[list[dict] | None, Arg(description="Places to circle, each with lat, lon and an optional name")] = None, title: str | None = None):
+def draw_result(result_id: str, lat: Lat | None = None, lon: Lon | None = None, radius_km: Near = 300, color_table: Annotated[str | None, Arg(description="A built-in table such as 'ABI IR Temperature', or a matplotlib name such as 'turbo'")] = None, low: float | None = None, high: float | None = None, contours_from: Annotated[str | None, Arg(description="Another result_id to draw over it as lines")] = None, marks: Annotated[list[dict] | None, Arg(description="Places to circle, each with lat, lon and an optional name")] = None, title: str | None = None):
     """Draws an earlier result again: another area, colors or value range, with contour lines from a second result or marked places."""
-    from mcv.render import map_png
+    from weather.render import map_png
     f, how = _result(result_id); _pair(lat, lon)
     if (low is None) != (high is None) or low is not None and not high > low: raise ToolError("Give both low and high, with high above low")
     for m in marks or []:
@@ -342,9 +353,9 @@ def draw_result(result_id: str, lat: Lat | None = None, lon: Lon | None = None, 
 @tool(ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False))
 def save_result(result_id: str, name: Annotated[str, Arg(description="File name ending in .nc (the data), .kmz (Google Earth) or .png (a map)", max_length=120)]):
     """Saves an earlier result in Studio's exports folder and returns the full path. Never overwrites: a number is added if the name is taken."""
-    from mcv.export import save
-    from mcv.render import map_png
-    from mcv.session import _style, _table
+    from weather.export import save
+    from weather.render import map_png
+    from weather.session import _style, _table
     f, how = _result(result_id); n = re.sub(r"[^\w.-]+", "_", Path(name.replace("\\", "/")).name).lstrip("."); p = OUT / n
     if p.suffix.lower() not in (".nc", ".kmz", ".png"): raise ToolError("The name needs to end in .nc, .kmz or .png")
     OUT.mkdir(exist_ok=True); i = 1
@@ -357,8 +368,8 @@ def save_result(result_id: str, name: Annotated[str, Arg(description="File name 
 @tool(ToolAnnotations(read_only_hint=True, open_world_hint=False))
 def find_station(kind: Literal["radar", "balloon"], lat: Lat | None = None, lon: Lon | None = None, text: Annotated[str | None, Arg(description="Part of a name, state or code")] = None, limit: Annotated[int, Arg(ge=1, le=50)] = 5):
     """Looks up radar or weather balloon stations by name, state, or nearness to a place."""
-    from mcv.nexrad import SITES
-    from mcv.obs import BALLOONS
+    from weather.nexrad import SITES
+    from weather.obs import BALLOONS
     _pair(lat, lon); l = [dict(s) for s in (SITES if kind == "radar" else BALLOONS).values()]
     if text: q = text.strip().lower(); code = STATES.get(q); l = [s for s in l if s["state"] == code or q in f"{s['id']} {s['name']}".lower() or len(q) == 2 and s["state"].lower() == q]
     if lat is not None:
@@ -371,9 +382,9 @@ def python_tool():
     space = {}
     @tool(ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=True))
     def run_python(code: str):
-        """Runs Python on this computer, with mcv, numpy and scipy ready. Variables last between calls. The value of the last line is returned, with anything printed. results['r1'] holds earlier results. Set result = a Field to get a result_id for it."""
-        from mcv import Field as F
-        if not space: exec("import numpy as np\nimport mcv\nfrom mcv import *", space)
+        """Runs Python on this computer, with weather, numpy and scipy ready. Variables last between calls. The value of the last line is returned, with anything printed. results['r1'] holds earlier results. Set result = a Field to get a result_id for it."""
+        from weather import Field as F
+        if not space: exec("import numpy as np\nimport weather\nfrom weather import *", space)
         space["results"] = {k: v[0] for k, v in RESULTS.items()}; space.pop("result", None); t = ast.parse(code); last = t.body.pop() if t.body and isinstance(t.body[-1], ast.Expr) else None; out = io.StringIO(); v = None
         with contextlib.redirect_stdout(out):
             exec(compile(t, "<agent>", "exec"), space)

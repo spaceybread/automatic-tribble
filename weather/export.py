@@ -23,7 +23,7 @@ def _nc(p, fields):
     elif all(np.array_equal(g.lat, f.lat, equal_nan=True) and np.array_equal(g.lon, f.lon, equal_nan=True) for g in fields):
         t = [np.datetime64(g.time.rstrip("Z")).astype("datetime64[ns]") if g.time else np.datetime64("NaT", "ns") for g in fields]; d = xr.Dataset({"data": (("time", "y", "x"), np.stack([g.values for g in fields]), va)}, {**ll, "time": t})
     else: raise ValueError("These frames are in different places, so save them one at a time")
-    d.attrs.update(Conventions="CF-1.8", source="McIDAS-V Studio")
+    d.attrs.update(Conventions="CF-1.8", source="Weather Studio")
     for k in ("lat", "lon"): d[k].encoding["_FillValue"] = None if np.isfinite(d[k].values).all() else np.float32(np.nan); d[k].encoding["coordinates"] = None
     del d["data"].attrs["coordinates"]; d.to_netcdf(p, encoding={"data": {"zlib": True, "complevel": 4}})
 

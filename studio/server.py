@@ -1,4 +1,4 @@
-"""McIDAS-V Studio: one Python kernel, shared by the buttons, the notebook and the blocks. Local only."""
+"""Weather Studio: one Python kernel, shared by the buttons, the notebook and the blocks. Local only."""
 import asyncio, contextlib, json, os, re, secrets, shutil, sys, tempfile, webbrowser
 from pathlib import Path
 import nbformat, uvicorn
@@ -14,8 +14,8 @@ ROOT = Path(__file__).resolve().parent.parent
 RUN = ROOT / ".run"
 PORT = int(os.environ.get("STUDIO_PORT", 8780))
 BOOKS = Path(os.environ.get("STUDIO_NOTEBOOKS", ROOT / "notebooks"))
-SESSION = "application/vnd.mcv.session+json"
-SETUP = "%matplotlib inline\nimport numpy as np\nimport mcv\nfrom mcv import *"
+SESSION = "application/vnd.weather.session+json"
+SETUP = "%matplotlib inline\nimport numpy as np\nimport weather\nfrom weather import *"
 EMPTY = {"panels": [], "active": None, "granules": {}}
 
 
@@ -36,7 +36,7 @@ class Hub:
     async def start(self):
         self.km = AsyncKernelManager(kernel_name="python3")
         if os.name != "nt":                                            # private sockets, not open TCP ports
-            d = Path(tempfile.mkdtemp(prefix="mcvs")); self.km.transport, self.km.ip, self.dir = "ipc", str(d / "k"), d
+            d = Path(tempfile.mkdtemp(prefix="studio")); self.km.transport, self.km.ip, self.dir = "ipc", str(d / "k"), d
         self.km.kernel_cmd = [sys.executable, "-m", "ipykernel_launcher", "-f", "{connection_file}"]
         env = {**os.environ, "STUDIO_KERNEL": "1", "PYTHONPATH": os.pathsep.join([str(ROOT), os.environ.get("PYTHONPATH", "")]), "TF_CPP_MIN_LOG_LEVEL": "2"}
         BOOKS.mkdir(exist_ok=True)
@@ -107,7 +107,7 @@ async def blob(r):
 async def catalog(r): return FileResponse(ROOT / "studio" / "data" / "catalog.json")
 async def examples(r):
     """The gallery, with the practice files each example still needs on this computer."""
-    from mcv.data import SAMPLES, _samples
+    from weather.data import SAMPLES, _samples
     x = json.loads((ROOT / "studio" / "data" / "examples.json").read_text()); gone = {k for k, p in _samples.items() if not (SAMPLES / p).exists()}
     return JSONResponse([{**e, "missing": sorted(gone & set(re.findall(r"sample\('(\w+)'\)", e["code"])))} for e in x])
 async def radars(r): return FileResponse(ROOT / "studio" / "data" / "radars.json")
@@ -139,11 +139,11 @@ async def notebook(r):
     if r.method == "GET":
         if not p.exists(): return JSONResponse({"error": "No notebook with that name"}, 404)
         nb = nbformat.read(p, 4)
-        return JSONResponse({"cells": [{"type": c.cell_type, "source": c.source, "blocks": c.metadata.get("mcv_blocks"), "outputs": c.get("outputs", [])} for c in nb.cells]})
+        return JSONResponse({"cells": [{"type": c.cell_type, "source": c.source, "blocks": c.metadata.get("studio_blocks"), "outputs": c.get("outputs", [])} for c in nb.cells]})
     d = await r.json(); nb = nbformat.v4.new_notebook(metadata={"kernelspec": {"name": "python3", "display_name": "Python 3", "language": "python"}})
     for c in d["cells"]:
         n = nbformat.v4.new_markdown_cell(c["source"]) if c["type"] == "markdown" else nbformat.v4.new_code_cell(c["source"], outputs=[nbformat.from_dict(o) for o in c.get("outputs", [])])
-        if c.get("blocks"): n.metadata["mcv_blocks"] = c["blocks"]
+        if c.get("blocks"): n.metadata["studio_blocks"] = c["blocks"]
         nb.cells.append(n)
     try: nbformat.validate(nb)
     except nbformat.ValidationError as e: return JSONResponse({"error": f"Not saved: {e.message[:200]}"}, 400)
@@ -168,7 +168,7 @@ class Guard:
 @contextlib.asynccontextmanager
 async def life(app):
     for p in (RUN / "blobs").glob("*"): p.unlink(missing_ok=True)
-    await hub.start(); print(f"\n  McIDAS-V Studio: http://127.0.0.1:{PORT}/#{TOKEN}\n", flush=True)
+    await hub.start(); print(f"\n  Weather Studio: http://127.0.0.1:{PORT}/#{TOKEN}\n", flush=True)
     yield
     await hub.stop_client(); await hub.km.shutdown_kernel(now=False)
     if getattr(hub, 'dir', None): shutil.rmtree(hub.dir, ignore_errors=True)

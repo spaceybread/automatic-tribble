@@ -1,8 +1,8 @@
 import datetime as dt, json, zipfile
 import numpy as np
 import pytest
-from mcv import Field, obs, plots, export
-from mcv.orbit import Orbit, circle, edges, sight_range
+from weather import Field, obs, plots, export
+from weather.orbit import Orbit, circle, edges, sight_range
 
 ISS = ("1 25544U 98067A   08264.51782528 -.00002182  00000-0 -11606-4 0  2927", "2 25544  51.6416 247.4627 0006703 130.5360 325.0288 15.72125391563537")
 
@@ -49,7 +49,7 @@ def test_ring_distance():
     from pyproj import Geod
     la, lo = circle(43, -89, 500); assert Geod(ellps="WGS84").inv(-89, 43, lo[33], la[33])[2] == pytest.approx(5e5, abs=1)
 def test_line_is_cut_at_the_date_line():
-    from mcv import session as S
+    from weather import session as S
     l = S.line([0, 0, 0, 0], [170, 178, -176, -168]); parts = json.loads((S.BLOBS / l._s["frames"][0]["lines"]).read_bytes()); S.clear()
     assert len(parts) == 2 and all(abs(b[0] - a[0]) < 20 for p in parts for a, b in zip(p["xy"], p["xy"][1:]))
 
@@ -58,7 +58,7 @@ class Plane:
     """A grid whose value is its latitude plus ten times its level number, on an even 1 degree grid."""
     variables = {"T": {"name": "T", "description": "Temp", "unit": "K", "levels": [1000.0, 500.0, 100.0], "levelUnit": "hPa", "times": ["2020-01-01T00:00:00Z", "2020-01-01T06:00:00Z", "2020-01-01T12:00:00Z"], "nx": 360, "ny": 181}}
 def grid(monkeypatch):
-    from mcv import data
+    from weather import data
     g = data.Grid.__new__(data.Grid); g._id, g.variables = "x", Plane.variables; g._geo = {(181, 360): (np.linspace(90, -90, 181), np.arange(360.0), True)}; box = {}
     def engine(op, **a):
         t, z, y, x = (np.arange(a[k][0], a[k][1] + 1) for k in "tzyx"); box["v"] = (90.0 - y)[None, None, :, None] + 10 * z[None, :, None, None] + 100 * t[:, None, None, None] + np.zeros(len(x)); return {"values": "", "shape": box["v"].shape}

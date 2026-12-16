@@ -1,5 +1,5 @@
 """Weather radar: NEXRAD Level II volumes, live or from the archive, as Fields and vertical slices."""
-import bz2, datetime as dt, gzip, io, json, logging, re, urllib.parse, urllib.request
+import bz2, datetime as dt, gzip, io, json, logging, re, secrets, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import numpy as np
@@ -207,14 +207,14 @@ def scans(site, time=None, frames=1):
     for back in range(3):
         found = sorted(x for x in _list(site, t - dt.timedelta(days=back)) if x[0] <= t) + found
         if len(found) >= frames: break
-    if not found: raise ValueError(f"No scans from {site} in the two days before {t:%Y-%m-%d %H:%M} UTC." + ("" if site in SITES else " That is not a radar I know. See mcv.nexrad.SITES."))
+    if not found: raise ValueError(f"No scans from {site} in the two days before {t:%Y-%m-%d %H:%M} UTC." + ("" if site in SITES else " That is not a radar I know. See weather.nexrad.SITES."))
     return [k for _, k in found[-frames:]]
 
 
 def _fetch(key):
     d = RUN / "radar"; d.mkdir(parents=True, exist_ok=True); p = d / Path(key).name
     if not p.exists():
-        b = urllib.request.urlopen(BUCKET + key, timeout=120).read(); tmp = p.with_suffix(".part"); tmp.write_bytes(b); tmp.rename(p)
+        b = urllib.request.urlopen(BUCKET + key, timeout=120).read(); tmp = p.with_suffix(f".{secrets.token_hex(4)}"); tmp.write_bytes(b); tmp.rename(p)
         for old in sorted(d.glob("*_*"), key=lambda q: q.stat().st_mtime)[:-60]: old.unlink(missing_ok=True)
     return p
 

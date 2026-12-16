@@ -1,66 +1,168 @@
 [
  {
-  "group": "From the McIDAS-V guide",
+  "group": "Showcase",
+  "name": "The 2024 solar eclipse",
+  "about": "The Moon's shadow crosses America on 8 April 2024. Press Play",
+  "code": "natural_color('2024-04-08 19:36', frames=8, step=15)\nlook(34, -92, zoom=3.6)"
+ },
+ {
+  "group": "Showcase",
+  "name": "Tonga volcano erupts",
+  "about": "15 January 2022: the biggest blast in over a century, seen from space. Press Play",
+  "code": "ir = goes(13, 'fulldisk', time='2022-01-15 05:40', satellite='west', frames=10, step=10)\nshow(ir, cmap='ABI IR Temperature')\nlook(-20.5, -175.4, zoom=5)"
+ },
+ {
+  "group": "Showcase",
+  "name": "The shock wave from Tonga",
+  "about": "Rings of air racing round the planet, found by subtracting water vapor images 10 minutes apart. Press Play",
+  "code": "from scipy.ndimage import gaussian_filter\n\nwv = goes(9, 'fulldisk', time='2022-01-15 08:00', satellite='west', frames=14, step=10)\nwave = [(c - 2 * b + a).apply(gaussian_filter, 3) for a, b, c in zip(wv, wv[1:], wv[2:])]\nshow(wave, cmap='gray', range=(-0.12, 0.12), name='Shock wave')\nlook(-12, -165, zoom=2.2)"
+ },
+ {
+  "group": "Showcase",
+  "name": "Hurricane Ian comes ashore",
+  "about": "Inside the eyewall by radar, over the storm's cloud tops, 28 September 2022",
+  "code": "show(goes(13, time='2022-09-28 19:05'), cmap='Gray scale')\nshow(radar('KTBW', '2022-09-28 19:05'))\nlook(26.9, -82.2, zoom=6.6)"
+ },
+ {
+  "group": "Showcase",
+  "name": "Four ways to see a tornado",
+  "about": "Mayfield, Kentucky, 11 December 2021: rain, wind, debris in the air, and drop shape",
+  "code": "scan = radar('KPAH', '2021-12-11 03:28')\nfor what in ['reflectivity', 'velocity', 'correlation', 'zdr']:\n    show(scan[what], new=True)\n    look(36.74, -88.64, zoom=9.2)"
+ },
+ {
+  "group": "Showcase",
+  "name": "A supercell, floor by floor",
+  "about": "The widest tornado ever measured, El Reno 2013, cut at four heights",
+  "code": "scan = radar('KTLX', '2013-05-31 23:22')\nfor km in [2, 5, 8, 12]:\n    show(scan.cappi(km, size=150, step=0.5), new=True)\n    look(35.5, -98.0, zoom=8)\nplot_slice(scan, (35.40, -98.60), (35.55, -97.60))"
+ },
+ {
+  "group": "Showcase",
+  "name": "Five storms at sunset",
+  "about": "14 September 2020: Paulette, Rene, Sally, Teddy and Vicky share the Atlantic as night falls",
+  "code": "natural_color('2020-09-14 20:50', sector='fulldisk')\nlook(20, -62, zoom=2.5)"
+ },
+ {
+  "group": "Showcase",
+  "name": "Earth right now, day and night",
+  "about": "Half in sunlight, half in the dark, as the eye would see it",
+  "code": "natural_color(sector='fulldisk')\nlook(5, -75, zoom=2)"
+ },
+ {
+  "group": "Showcase",
+  "name": "Great dust storm, 14 March 2025",
+  "about": "Dust from Mexico and Texas streams toward the Plains. Press Play",
+  "code": "natural_color('2025-03-14 22:30', frames=6, step=30)\nlook(33, -102, zoom=5)"
+ },
+ {
+  "group": "Showcase",
+  "name": "Camp Fire, 8 November 2018",
+  "about": "California's deadliest fire: smoke by day, with the hottest pixels marked",
+  "code": "natural_color('2018-11-08 20:30')\nhot = goes(7, time='2018-11-08 20:30')\nshow(hot.where(hot > 325), cmap='autumn', range=(325, 400))\nlook(39.4, -121.8, zoom=6.6)"
+ },
+ {
+  "group": "Showcase",
+  "name": "Winds measured from clouds",
+  "about": "How far clouds moved in 10 minutes gives the wind. No model, just two pictures",
+  "code": "first, second = goes(9, frames=2, step=10, detail='full')\nu, v = cloud_winds(first, second)\nshow(second, cmap='Gray scale')\nwind(u, v)\nlook(38, -96, zoom=3.4)"
+ },
+ {
+  "group": "Showcase",
+  "name": "The polar vortex tonight",
+  "about": "Wind and temperature 30 km up, looking down on the North Pole",
+  "code": "g = gfs()\nshow(g.get('Temperature_isobaric', level=1000), cmap='RdYlBu_r')\nwind(g.get('u-component_of_wind_isobaric', level=1000), g.get('v-component_of_wind_isobaric', level=1000))\nlook(78, -90, zoom=2.4)"
+ },
+ {
+  "group": "Showcase",
+  "name": "Rivers in the sky",
+  "about": "Water vapor carried round the world, with the wind that moves it",
+  "code": "g = gfs()\nshow(g['Precipitable_water_entire_atmosphere_single_layer'], cmap='YlGnBu_r', range=(0, 65))\nwind(g.get('u-component_of_wind_isobaric', level=85000), g.get('v-component_of_wind_isobaric', level=85000))\nlook(25, -150, zoom=2)"
+ },
+ {
+  "group": "Showcase",
+  "name": "Where it is freezing",
+  "about": "Today's temperatures, with a line at exactly 0 °C",
+  "code": "t = gfs().get('Temperature_height_above_ground', level=2) - 273.15\nt.unit = '°C'\nshow(t, cmap='RdBu_r', range=(-40, 40), name='Temperature near the ground')\ncontour(t, levels=[0], color='#ffffff', width=2.5, name='Freezing line')\nlook(42, -95, zoom=2.9)"
+ },
+ {
+  "group": "Showcase",
+  "name": "The Ring of Fire",
+  "about": "A month of earthquakes. Bigger dots are stronger, brighter colors are deeper",
+  "code": "import pandas as pd\nquakes = pd.read_csv('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_month.csv')\npoints(quakes.latitude, quakes.longitude, quakes.depth, size=2 + (quakes.mag - 4.5) ** 1.5 * 6, cmap='plasma', name='Earthquake depth', unit='km')\nlook(15, 160, zoom=1.8)"
+ },
+ {
+  "group": "Showcase",
+  "name": "A fleet of weather satellites",
+  "about": "Where seven of them fly in the next 100 minutes, and the GOES pair that never moves",
+  "code": "fleet = {'SUOMI NPP': '#ffd23f', 'NOAA 20': '#ff8a3c', 'NOAA 21': '#ff5d8f', 'METOP-B': '#25c4b4', 'METOP-C': '#7cc242', 'TERRA': '#9a7bff', 'AQUA': '#5ab4ff'}\nfor name, color in fleet.items():\n    track(name, swath=0, color=color)\ntrack('GOES 18')\ntrack('GOES 19')\nlook(30, -100, zoom=1.8)"
+ },
+ {
+  "group": "Showcase",
+  "name": "Lake-effect snow buries Buffalo",
+  "about": "One narrow band dropped over 2 meters of snow. 18 November 2022",
+  "code": "bands = radar('KBUF', '2022-11-18 06:00', frames=6)\nshow(bands)\nlook(42.8, -78.9, zoom=7.6)"
+ },
+ {
+  "group": "Classics",
   "name": "Real-time infrared",
-  "about": "example18.py: storm zone infrared with the ABI temperature colors",
+  "about": "Storm zone infrared with the ABI temperature colors",
   "code": "data = adde('adde.ucar.edu', 'RTGOESR', 'M1C14', unit='TEMP')\nshow(data, cmap='ABI IR Temperature', range=(220, 300))"
  },
  {
-  "group": "From the McIDAS-V guide",
+  "group": "Classics",
   "name": "Sandwich: cold tops over visible",
-  "about": "sandwich_example.py: infrared color only where storms are tall, over the visible picture",
+  "about": "Infrared color only where storms are tall, over the visible picture",
   "code": "visible = goes(2)\nir = goes(13)\nshow(visible, cmap='Gray scale', range=(0, 60))\nshow(ir.where(ir < 235), cmap='turbo_r', range=(195, 235), opacity=0.65)"
  },
  {
-  "group": "From the McIDAS-V guide",
+  "group": "Classics",
   "name": "Choose a band, make a loop",
-  "about": "user-band.py and image-movie.py: press Play when it is ready",
+  "about": "Press Play when it is ready",
   "code": "band = 9\nloop = goes(band, frames=8, detail='quick')\nshow(loop, cmap='ABI_WV_8-10', range=(163, 330))"
  },
  {
-  "group": "From the McIDAS-V guide",
+  "group": "Classics",
   "name": "Band difference with a histogram",
-  "about": "Formulas tutorial: the split window shows moisture and dust",
+  "about": "The split window shows moisture and dust",
   "code": "split = goes(13) - goes(15)\nshow(split, range=(-4, 8), name='10.3 minus 12.3 µm')\nhistogram(split)"
  },
  {
-  "group": "From the McIDAS-V guide",
+  "group": "Classics",
   "name": "Airmass color picture",
   "about": "Satellite Imagery tutorial: four bands in one image. Reds are dry, greens are tropical",
   "code": "wv6, wv7, o3, ir = goes(8), goes(10), goes(12), goes(13)\nrgb(wv6 - wv7, o3 - ir, wv6, ranges=[(-26.2, 0.6), (-43.2, 6.7), (243.9, 208.5)], name='Airmass')"
  },
  {
-  "group": "From the McIDAS-V guide",
+  "group": "Classics",
   "name": "True color from VIIRS",
   "about": "JPSS tutorial: red, green and blue bands from a polar orbiter, with no bow-tie gaps",
   "code": "v = sample('viirs')\nrgb(v['M5'], v['M4'], v['M3'], ranges=[(0, 0.9)] * 3, gamma=2.0, name='VIIRS true color', new=True)"
  },
  {
-  "group": "From the McIDAS-V guide",
+  "group": "Classics",
   "name": "True color from MODIS",
   "about": "Polar Satellite tutorial: bands 1, 4 and 3",
   "code": "m = sample('modis')\nrgb(m['B1'], m['B4'], m['B3'], ranges=[(0, 0.9)] * 3, gamma=2.0, name='MODIS true color', new=True)"
  },
  {
-  "group": "From the McIDAS-V guide",
+  "group": "Classics",
   "name": "Greenness of vegetation",
   "about": "HYDRA tutorial: NDVI from two MODIS bands",
   "code": "m = sample('modis')\nred, nir = m['B1'], m['B2']\nndvi = (nir - red) / (nir + red)\nshow(ndvi, cmap='RdYlGn', range=(-0.2, 0.9), name='NDVI', new=True)"
  },
  {
-  "group": "From the McIDAS-V guide",
+  "group": "Classics",
   "name": "Forecast: pressure and temperature",
   "about": "Gridded Data tutorial: GFS sea-level pressure contours over temperature",
   "code": "g = gfs()\nt = g.get('Temperature_isobaric', level=85000) - 273.15\nshow(t, cmap='RdYlBu_r', range=(-30, 30), name='850 hPa temperature (°C)')\np = g.get('Pressure_reduced_to_MSL_msl') / 100\ncontour(p, levels=range(960, 1049, 4), color='#ffffff', name='Sea-level pressure')"
  },
  {
-  "group": "From the McIDAS-V guide",
+  "group": "Classics",
   "name": "Jet stream",
   "about": "Gridded Data tutorial: wind speed with moving streamlines",
   "code": "g = gfs()\nu = g.get('u-component_of_wind_isobaric', level=25000)\nv = g.get('v-component_of_wind_isobaric', level=25000)\nshow(np.hypot(u, v), cmap='magma', range=(20, 80), name='Wind speed at 250 hPa')\nwind(u, v, name='Wind at 250 hPa')"
  },
  {
-  "group": "From the McIDAS-V guide",
+  "group": "Classics",
   "name": "Earthquakes this week",
   "about": "Display catalogue: points from a table, live from the USGS",
   "code": "import pandas as pd\nquakes = pd.read_csv('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_week.csv')\npoints(quakes, values='mag', cmap='magma_r', range=(4.5, 7), size=7, name='Magnitude')\nquakes[['time', 'place', 'mag']].head()"

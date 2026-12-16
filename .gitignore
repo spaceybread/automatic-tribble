@@ -10,5 +10,5 @@ __pycache__/
 notebooks/
 exports/
 
-# Logs McIDAS-V classes write when no userpath is set
+# Logs the data engine's classes write when no userpath is set
 mcv.userpath_IS_UNDEFINED/

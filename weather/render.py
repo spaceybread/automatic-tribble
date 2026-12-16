@@ -80,6 +80,12 @@ def map_png(field, title, cmap=None, range=None, hide=None, lat=None, lon=None, 
     return _png(f)
 
 
+def rgb_png(fields, title, lat=None, lon=None, radius_km=None, width=1000):
+    """A map of three fields from 0 to 1 as red, green and blue."""
+    area = view(fields[0], lat, lon, radius_km); v = np.stack([to_grid(f, area, width) for f in fields], -1); v = np.clip(np.nan_to_num(v), 0, 1); s, n, w, e = area; h, wd = v.shape[:2]
+    f = _figure(wd + 80, h + 70); ax = f.add_axes([64 / (wd + 80), 30 / (h + 70), wd / (wd + 80), h / (h + 70)]); _dress(ax); ax.imshow(v, extent=(w, e, s, n), aspect="auto"); ax.set_xlim(w, e); ax.set_ylim(s, n); _outlines(ax, area); ax.set_title(title, fontsize=11, loc="left", color="#fff"); return _png(f)
+
+
 def chart_png(spec):
     """Any chart the notebook can draw, from the same description."""
     if spec["kind"] == "skewt": return _skewt(spec)

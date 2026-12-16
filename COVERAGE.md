@@ -1,9 +1,10 @@
-# Can it do what McIDAS-V does?
+# What works, compared with McIDAS-V
 
 Checked against the user guide, the 1.9 tutorials, the 2018 and 2025 demos and the gallery.
 **Yes** means there is an example that runs. **Partly** means the main picture works but named pieces are missing. **No** means not built.
 
 ## Satellite and scripting
+- Yes: GOES images for any date since 2018, natural color by day and night, winds measured from cloud motion
 - Yes: real-time ADDE images, enhancements, loops, band choice, masking, band differences, histograms (`example18.py`, `user-band.py`, `image-movie.py`, Formulas)
 - Yes: sandwich, airmass and true-color composites; MODIS and VIIRS true color; NDVI
 - Yes: overlaying text, points, tracks and tables such as earthquakes

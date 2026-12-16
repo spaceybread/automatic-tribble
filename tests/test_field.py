@@ -1,6 +1,6 @@
 import numpy as np
 import pytest
-from mcv import Field
+from weather import Field
 
 la, lo = np.meshgrid(np.linspace(50, 30, 21), np.linspace(-100, -80, 31), indexing="ij")
 def F(v, **k): return Field(np.broadcast_to(np.float32(v), la.shape).copy(), la, lo, **k)

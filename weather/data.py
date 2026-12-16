@@ -36,15 +36,23 @@ def adde(server, dataset, descriptor, unit=None, mag=(1, 1), position=0, band=No
         if unit: a["unit"] = unit
         if band: a["band"] = band
         f = _field(engine("image", **a), name=name)
-        if f.unit == "K": f.values[f.values <= 0] = np.nan       # McIDAS stores space as 0 K
+        if f.unit == "K": f.values[f.values <= 0] = np.nan       # space comes as 0 K
         out.append(f)
     return out if frames > 1 else out[0]
 
 
-def goes(band, sector="conus", frames=1, detail="standard", satellite="east", position=0):
-    """The latest GOES ABI image for a band (1-16). With frames > 1 you get a list, oldest first. position -1 is the image before the latest, and so on."""
+def goes(band, sector="conus", frames=1, detail="standard", satellite="east", position=0, time=None, step=None):
+    """A GOES ABI image for a band (1-16): the latest, or the last one before a UTC time, back to 2018. With frames > 1 you get a list, oldest first.
+
+    step is the minutes between frames. position -1 is the image before the latest, and so on.
+    """
     if band not in ABI: raise ValueError("ABI bands run from 1 to 16")
     if sector not in SECTORS: raise ValueError("sector can be " + ", ".join(SECTORS))
+    if detail not in DETAIL: raise ValueError("detail can be " + ", ".join(DETAIL))
+    if satellite not in ("east", "west"): raise ValueError('satellite can be "east" or "west"')
+    if time is not None or step is not None or not engine.ready():              # the archive also serves when there is no data engine to ask
+        from .archive import images
+        s = [x[0] for x in images((band,), sector, time, satellite, detail, frames, step)]; return s if frames > 1 else s[0]
     code, n = SECTORS[sector]
     n *= 4 if band == 2 else 2 if band in (1, 3, 5) else 1
     k = math.ceil(n / DETAIL[detail])
@@ -99,7 +107,7 @@ class Granule:
 
 
 class HydraGranule(Granule):
-    """Read by McIDAS-V's HYDRA2 readers."""
+    """Read by the data engine's HYDRA2 readers."""
     def __init__(self, h, choices, name):
         super().__init__()
         self._id, self.name, self.time = h["id"], name, h["time"]
@@ -225,7 +233,7 @@ class Collection:
 
 
 class Grid(Collection):
-    """Model grids and gridded products, through McIDAS-V's netCDF-java (netCDF, GRIB, OPeNDAP)."""
+    """Model grids and gridded products, through the data engine's netCDF-java (netCDF, GRIB, OPeNDAP)."""
     def __init__(self, path):
         r = engine("grid_open", path=str(path)); self._id = r["id"]
         self.variables = {v["name"]: v for v in r["variables"]}

@@ -9,7 +9,7 @@ IEM = "https://mesonet.agron.iastate.edu/"
 
 
 def _get(url, timeout=60):
-    try: return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "mcidasv-studio"}), timeout=timeout).read()
+    try: return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "weather-studio"}), timeout=timeout).read()
     except (urllib.error.URLError, TimeoutError) as e:
         if not isinstance(e, urllib.error.HTTPError): raise OSError(f"{urllib.parse.urlsplit(url).netloc} did not answer. It may be busy, so try again in a minute") from None
         raise OSError(f"{urllib.parse.urlsplit(url).netloc} answered {e.code}. It may be busy, so try again in a minute") from None
@@ -95,7 +95,7 @@ def sounding(station, time=None):
             def fill(a):                                                 # winds and temperatures are reported at different heights
                 ok = np.isfinite(a[o]); return np.interp(np.log(p), np.log(p[o][ok]), a[o][ok], np.nan, np.nan) if ok.sum() > 1 else a
             m = BALLOONS.get(s, {}); return Sounding(p, g("tmpc"), g("dwpc"), fill(u), fill(v), fill(z), f"{m.get('name', s)} ({s})", m.get("lat"), m.get("lon"), q["valid"])
-    raise ValueError(f"No balloon sounding from {s} in the day and a half before {t:%Y-%m-%d %H} UTC." + ("" if s in BALLOONS else " That is not a station I know. See mcv.obs.BALLOONS."))
+    raise ValueError(f"No balloon sounding from {s} in the day and a half before {t:%Y-%m-%d %H} UTC." + ("" if s in BALLOONS else " That is not a station I know. See weather.obs.BALLOONS."))
 
 
 # ---------- surface stations

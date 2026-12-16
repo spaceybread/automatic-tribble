@@ -3,7 +3,7 @@ import asyncio, base64, json
 import numpy as np
 import pytest
 from mcp import Client
-from mcv import Field
+from weather import Field
 from studio import mcp_server as A
 
 
@@ -41,5 +41,5 @@ def test_mistakes_are_explained(spot):
         r, t, _ = call(a, **k); assert r.is_error and w in t, (a, t)
 def test_finding_stations(): assert {s["state"] for s in call("find_station", kind="radar", text="Wisconsin")[1]} == {"WI"} and call("find_station", kind="balloon", lat=35.2, lon=-97.4, limit=1)[1][0]["id"] == "KOUN"
 def test_map_keeps_the_date_line_together():
-    from mcv import render
+    from weather import render
     la, lo = np.meshgrid(np.linspace(10, 0, 50), np.linspace(170, 190, 50), indexing="ij"); s, n, w, e = render.view(Field(np.ones((50, 50)), la, lo)); assert e - w < 22 and np.isfinite(render.to_grid(Field(np.ones((50, 50)), la, lo), (s, n, w, e), 100)).mean() > .95

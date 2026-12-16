@@ -1,16 +1,16 @@
-"""Starts McIDAS-V's data engine and talks to it. Arrays come back as files that numpy maps directly."""
+"""Starts the data engine, McIDAS-V's readers without their interface, and talks to it. Arrays come back as files that numpy maps directly."""
 import atexit, json, os, secrets, shutil, socket, subprocess, threading, time, urllib.request
 from pathlib import Path
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
-MCV_DIST = Path(os.environ.get("MCV_DIST", ROOT.parent / "mcidasv" / "dist"))
+DIST = Path(os.environ.get("STUDIO_ENGINE", ROOT.parent / "mcidasv" / "dist"))
 RUN = Path(os.environ.get("STUDIO_RUN", ROOT / ".run"))
 JAVA = os.environ.get("STUDIO_JAVA", "java")
 
 
 class EngineError(RuntimeError):
-    """A problem reported by McIDAS-V's readers."""
+    """A problem reported by the data engine."""
 
 
 class Engine:
@@ -18,10 +18,14 @@ class Engine:
         self._lock, self._proc, self._url, self._token = threading.Lock(), None, None, None
 
     def _classpath(self):
-        jars = sorted(MCV_DIST.glob("mcidasv-*.jar")) + sorted(MCV_DIST.glob("local-idv-*.jar"))
+        jars = sorted(DIST.glob("mcidasv-*.jar")) + sorted(DIST.glob("local-idv-*.jar"))
         if not jars:
-            raise EngineError(f"No McIDAS-V build found in {MCV_DIST}. Run `ant jar` there, or set MCV_DIST.")
-        return os.pathsep.join([str(ROOT / "build" / "engine"), *map(str, jars), str(MCV_DIST / "*")])
+            raise EngineError(f"This needs the data engine (a McIDAS-V build), which is not in {DIST}. See Install in README.md, or set STUDIO_ENGINE to its dist folder.")
+        return os.pathsep.join([str(ROOT / "build" / "engine"), *map(str, jars), str(DIST / "*")])
+
+    def ready(self):
+        """Whether there is an engine to start."""
+        return any(DIST.glob("mcidasv-*.jar"))
 
     def start(self):
         with self._lock:
