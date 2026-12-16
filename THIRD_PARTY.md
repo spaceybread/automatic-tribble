@@ -17,4 +17,4 @@ License texts are in `licenses/`. LGPL 3 builds on GPL 3, so both are there.
 - **McIDAS-V, IDV, VisAD, HYDRA2 and netCDF-Java**: Studio starts your own McIDAS-V build and calls its readers. None of their code is copied into this repository.
 - **Python and JavaScript packages**: installed by `setup.sh` from PyPI and npm under their own licenses.
 - **Map backgrounds**: OpenFreeMap and OpenMapTiles, with data © OpenStreetMap contributors.
-- **Live data**: Unidata (GOES, GFS, NEXRAD archive), NOAA's open data archives (GOES, Himawari and JPSS satellites, lightning, GEFS), NOAA Aviation Weather Center, Iowa Environmental Mesonet and CelesTrak.
+- **Live data**: Unidata (GOES, GFS, NEXRAD archive), NOAA's open data archives (GOES, Himawari and JPSS satellites, lightning, GEFS), NOAA Aviation Weather Center, Iowa Environmental Mesonet, CelesTrak, the National Weather Service, the National Hurricane Center and the Weather Prediction Center. Agents look place names up with Open-Meteo (data by GeoNames, CC BY 4.0).

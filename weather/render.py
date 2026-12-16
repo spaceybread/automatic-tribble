@@ -232,10 +232,10 @@ def frame_area(panel, width, height):
     s, n, w, e = b; k = max(.1, np.cos(np.radians((s + n) / 2))); hw, hh, a = (e - w) / 2 * k, (n - s) / 2, width / height; hw, hh = max(hw, hh * a), max(hh, hw / a); y, x = (s + n) / 2, (w + e) / 2; return max(-89.0, y - hh), min(89.0, y + hh), x - min(180, hw / k), x + min(180, hw / k)
 
 
-def save_picture(path, width=1200, height=800, frame=None, panel=None, tilt=None, turn=None):
+def save_picture(path, width=1200, height=800, frame=None, panel=None, tilt=None, turn=None, title=None):
     """Saves a map as a picture without needing the page, 3-D layers included: png, jpg, or gif for a loop.
 
-    It shows what look() points at, or everything on the map. frame picks one time of a loop, counting from 0. tilt and turn lean 3-D views.
+    It shows what look() points at, or everything on the map. frame picks one time of a loop, counting from 0. tilt and turn lean 3-D views. title replaces the layer's name.
     """
     from pathlib import Path
     from .session import S
@@ -245,7 +245,7 @@ def save_picture(path, width=1200, height=800, frame=None, panel=None, tilt=None
     if not (50 <= width <= 6000 and 50 <= height <= 6000): raise ValueError("width and height can be 50 to 6000")
     n = max(len(l._s["frames"]) for l in q.layers); area = frame_area(q, width, height); v = q.view or {}; lean = bool(v.get("tilt"))
     def one(i):
-        top = next((l for l in reversed(q.layers) if l._s["visible"] and l._s["kind"] in ("image", "mist", "paths3d", "wall") or l._s["visible"] and l._s["kind"] == "solid" and not l._s.get("color")), None); t = next((l._s["frames"][min(i, len(l._s["frames"]) - 1)].get("time") for l in reversed(q.layers) if l._s["visible"] and l._s["frames"][0].get("time")), None); name = next((l.name for l in reversed(q.layers) if l._s["visible"]), "")
+        top = next((l for l in reversed(q.layers) if l._s["visible"] and l._s["kind"] in ("image", "mist", "paths3d", "wall") or l._s["visible"] and l._s["kind"] == "solid" and not l._s.get("color")), None); t = next((l._s["frames"][min(i, len(l._s["frames"]) - 1)].get("time") for l in reversed(q.layers) if l._s["visible"] and l._s["frames"][0].get("time")), None); on = [l for l in reversed(q.layers) if l._s["visible"]]; name = title or next((l.name for l in on if l._s["kind"] not in ("drawing", "points", "contour", "stations", "wind")), on[0].name if on else "")
         return scene(q.layers, area, width, height, i, labels=[dict(text=f"{name}{'  ' + t[:16].replace('T', ' ') + ' UTC' if t else ''}", color="#ffffff", size=14)], scale=dict(layer=top, placement="Top", unit=True) if top is not None else None, background="#0b0d0f", tilt=tilt if tilt is not None else v["tilt"] if lean else None, turn=turn if turn is not None else v.get("turn") if lean else None, stretch=q.stretch)
     if end == ".gif" and n > 1 and frame is None:
         fs = [one(i) for i in range(n)]; fs[0].save(p, save_all=True, append_images=fs[1:], duration=250, loop=0)

@@ -145,9 +145,20 @@ Most other clients take this in their settings:
 {"mcpServers": {"weather": {"command": "/full/path/to/this/folder/mcp.sh"}}}
 ```
 
-Then ask things like "how cold are the cloud tops near Madison?", "show me the radar over Moore on 20 May 2013 at 20:17 UTC", "when does NOAA 20 pass over tonight?" or "save the 11 minus 12 micron difference as netCDF".
+Then ask for whole pieces of work:
+- "What's the weather doing in Madison, and how sure is the forecast?"
+- "Make a moving radar map of the Moore tornado of 20 May 2013, with a 3-D slice through the storm."
+- "Show only the rain under clouds colder than 215 K in Hurricane Ian, then put it on my screen."
+- "Any warnings in Kansas right now? Show me the fronts and the wind behind them."
+- "Follow Hurricane Otis from space and compare with the official winds."
 
-There are 25 tools: satellite images, hurricane strength, passes of polar satellites, radar scans and slices, lightning, soundings, airport reports, fronts, forecast maps, series and sections, ensemble forecasts, satellite passes, files on your computer, and old bundles and scripts. Each answers with numbers and usually a picture. Image results get an id, so the agent can sample, subtract, redraw or save them later. Saved files go to `exports/` and never overwrite. The agent can open any data file you can.
+There are 36 tools:
+- **Look around**: `find_place`, `weather_here` (warnings, airport report, satellite, radar, lightning and 31 forecasts in one answer), `weather_warnings`, `tropical_storms_now`.
+- **Get data**: GOES and Himawari images and loops, polar passes, radar scans, loops and slices, lightning, soundings, airport reports, fronts, forecasts, ensembles, hurricane tracks and strength, satellite passes, and files on your computer.
+- **Work with it**: every image gets an id, so the agent can sample it, redraw it, or put it in any formula with `calculate`, even across instruments.
+- **Show it**: `make_map` layers images, contours, wind, fronts, lightning, drawings and 3-D storms. `save_map` writes a picture, a GIF or a project. `open_in_studio` puts the map on your own screen, beside what you have open.
+
+There are also three ready-made requests (weather briefing, storm case study, hurricane report), and lists of color tables and examples for agents to read. Saved files go to `exports/` and never overwrite. The agent can open any data file you can. Place names are looked up with Open-Meteo, and warnings come from the US National Weather Service.
 
 Agents cannot run code through this unless you add `--allow-python` after `mcp.sh`, which lets them run any Python on your computer.
 

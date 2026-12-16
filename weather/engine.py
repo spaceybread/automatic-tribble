@@ -9,6 +9,13 @@ RUN = Path(os.environ.get("STUDIO_RUN", ROOT / ".run"))
 JAVA = os.environ.get("STUDIO_JAVA", "java")
 
 
+def spawn(command, **k):
+    """Starts a program without copying this process first. PROJ, once used in a thread that has ended, crashes such a copy before the program can begin."""
+    exe = shutil.which(command[0])
+    if not exe: raise EngineError(f"There is no program called {command[0]} on this computer. The data engine needs Java: see Install in README.md, or set STUDIO_JAVA to it")
+    return subprocess.Popen([exe, *command[1:]], close_fds=False, **k)          # a full path, no folder change and close_fds=False make Python use posix_spawn
+
+
 class EngineError(RuntimeError):
     """A problem reported by the data engine."""
 
@@ -35,16 +42,16 @@ class Engine:
             src = ROOT / "engine" / "src" / "Engine.java"
             if not (classes / "Engine.class").exists() or (classes / "Engine.class").stat().st_mtime < src.stat().st_mtime:
                 classes.mkdir(parents=True, exist_ok=True)
-                r = subprocess.run([JAVA + "c", "-nowarn", "-d", str(classes), "-cp", cp, str(src)], capture_output=True, text=True)
+                r = spawn([JAVA + "c", "-nowarn", "-d", str(classes), "-cp", cp, str(src)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True); said = r.communicate()[0]
                 if r.returncode:
-                    raise EngineError("The engine did not compile:\n" + r.stderr[-2000:])
+                    raise EngineError("The engine did not compile:\n" + said[-2000:])
             with socket.socket() as s:
                 s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]
             self._out = out = RUN / "arrays" / str(port); out.mkdir(parents=True, exist_ok=True)               # one folder each, so two engines never mix files
             self._token, self._url = secrets.token_hex(16), f"http://127.0.0.1:{port}/"
             log = open(out / "engine.log", "w")
             # UTC matters: HYDRA2 parses granule times in the JVM's default zone
-            self._proc = subprocess.Popen([JAVA, "-Djava.awt.headless=true", "-Duser.timezone=UTC", f"-Dmcv.userpath={RUN}", f"-Dmcv.logpath={RUN / 'mcidasv.log'}", "-Xmx" + os.environ.get("STUDIO_HEAP", "6g"), "-cp", cp, "Engine", str(port), str(out)],
+            self._proc = spawn([JAVA, "-Djava.awt.headless=true", "-Duser.timezone=UTC", f"-Dmcv.userpath={RUN}", f"-Dmcv.logpath={RUN / 'mcidasv.log'}", "-Xmx" + os.environ.get("STUDIO_HEAP", "6g"), "-cp", cp, "Engine", str(port), str(out)],
                                           env={**os.environ, "STUDIO_TOKEN": self._token}, stdout=log, stderr=log, stdin=subprocess.DEVNULL)
             atexit.register(self.stop)
             for _ in range(120):

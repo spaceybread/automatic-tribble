@@ -2,7 +2,7 @@
 
 Start it with mcp.sh. Add --allow-python to also let agents run their own Python here.
 """
-import ast, contextlib, functools, io, json, re, sys, threading, traceback, warnings
+import ast, contextlib, functools, inspect, io, json, re, sys, threading, traceback, warnings
 from pathlib import Path
 from typing import Annotated, Literal
 import numpy as np
@@ -15,9 +15,12 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "exports"
 GUIDE = """Weather and satellite data from Weather Studio: live GOES images, NEXRAD radar (live or any date since the 1990s), weather balloons, airport reports, the GFS forecast and its ensemble, lightning, fronts, satellite passes, and local satellite or model files.
 
-Places are always latitude and longitude in degrees, with west and south negative. Times are UTC, like 2013-05-20 20:17. Leave the time out for the latest.
-Tools that fetch an image return a result_id. Pass it to sample_result, combine_results, draw_result or save_result to go further without fetching again.
-Pictures are for showing; quote numbers from the text part. State the data time with any answer, because the newest data can be some minutes old."""
+Start with: find_place for a name, weather_here for everything at one place, weather_warnings for safety questions, tropical_storms_now for hurricanes.
+Places are latitude and longitude in degrees, with west and south negative. Times are UTC, like 2013-05-20 20:17. Leave the time out for the latest.
+Tools that fetch an image return a result_id. Pass it on instead of fetching again: sample_result reads values and areas, calculate does any sum, draw_result redraws, save_result saves the data.
+make_map puts many layers on one map, 3-D and loops included. save_map keeps it as a picture, a GIF or a project. open_in_studio puts it on the user's own screen.
+Pictures are for showing; quote numbers from the text part. Turn pictures off when you only need numbers. State the data time with any answer, because the newest data can be some minutes old.
+Official warnings come first and are passed on unchanged. Everything else here is guidance, not a warning."""
 app = MCPServer("weather-studio", title="Weather Studio", instructions=GUIDE, log_level="WARNING")
 LOCK, RESULTS, FILES, COUNT = threading.Lock(), {}, {}, [0]
 READ = ToolAnnotations(read_only_hint=True, open_world_hint=True)
@@ -29,9 +32,23 @@ Time = Annotated[str | None, Arg(description="UTC time such as '2013-05-20 20:17
 Pic = Annotated[bool, Arg(description="Include a picture. Turn off when only numbers are needed")]
 
 
+def _parts(r): return [json.dumps(p, ensure_ascii=False, default=str) if isinstance(p, (dict, list)) else p for p in (r if isinstance(r, tuple) else (r,)) if p is not None]
+
+
 def tool(annotations=READ):
     """Runs one tool at a time, keeps the protocol stream clean, and turns problems into plain messages."""
     def wrap(f):
+        if inspect.iscoroutinefunction(f):                    # tools that report how far they are
+            @functools.wraps(f)
+            async def run(*a, **k):
+                import anyio
+                await anyio.to_thread.run_sync(LOCK.acquire)
+                try:
+                    with contextlib.redirect_stdout(sys.stderr): return _parts(await f(*a, **k))
+                except ToolError: raise
+                except Exception as e: traceback.print_exc(file=sys.stderr); raise ToolError(f"{e}" or type(e).__name__) from None
+                finally: LOCK.release()
+            return app.tool(annotations=annotations, structured_output=False)(run)
         @functools.wraps(f)
         def run(*a, **k):
             with LOCK, contextlib.redirect_stdout(sys.stderr), warnings.catch_warnings():
@@ -40,8 +57,7 @@ def tool(annotations=READ):
                 except ToolError: raise
                 except Exception as e:
                     traceback.print_exc(file=sys.stderr); m = e.args[0] if isinstance(e, KeyError) and e.args else e; raise ToolError(f"{m}" or type(e).__name__) from None
-            parts = r if isinstance(r, tuple) else (r,)
-            return [json.dumps(p, ensure_ascii=False, default=str) if isinstance(p, (dict, list)) else p for p in parts if p is not None]
+            return _parts(r)
         return app.tool(annotations=annotations, structured_output=False)(run)
     return wrap
 
@@ -65,7 +81,7 @@ def _stats(f, where=None):
 
 def _keep(f, **how):
     COUNT[0] += 1; k = f"r{COUNT[0]}"; RESULTS[k] = (f, how)
-    while len(RESULTS) > 30: RESULTS.pop(next(iter(RESULTS)))
+    while len(RESULTS) > 120 or len(RESULTS) > 1 and sum(x.values.nbytes for x, _ in RESULTS.values()) > 1.5e9: RESULTS.pop(next(iter(RESULTS)))
     return k
 
 
@@ -390,8 +406,8 @@ def file_spectrum(path: str, lat: Lat, lon: Lon, low: Annotated[float | None, Ar
     if not _near_one(f, r, c, lat, lon): raise ToolError("That place is outside this file")
     x, y = d.spectrum(pixel=(c, r)); o = np.argsort(x); x, y = x[o], np.asarray(y, float)[o]; k = (x >= (low if low is not None else -np.inf)) & (x <= (high if high is not None else np.inf)); x, y = x[k], y[k]
     if not len(x): raise ToolError("No channels in that range")
-    s = max(1, int(np.ceil(len(x) / 400))); unit = "cm-1" if d.axis == "wavenumber" else "micrometers"; t = f"{d.name} at {lat:.2f}, {lon:.2f}"
-    return {"name": d.name, "time": d.time, "pixel": {"lat": _r(f.lat[r, c]), "lon": _r(f.lon[r, c])}, "x_unit": unit, "y": "brightness temperature (K)" if d.axis == "wavenumber" else "value", "channels": len(x), "showing_every": s, "spectrum": [[_r(a, 7), _r(b)] for a, b in zip(x[::s], y[::s])]}, Image(data=chart_png({"kind": "line", "title": t, "x": unit, "y": "", "lines": [{"name": t, "x": _n(x), "y": _n(y)}]}), format="png") if picture else None
+    s = max(1, int(np.ceil(len(x) / 400))); unit = {"wavenumber": "cm-1", "channel": "channel"}.get(d.axis, "micrometers"); t = f"{d.name} at {lat:.2f}, {lon:.2f}"
+    return {"name": d.name, "time": d.time, "pixel": {"lat": _r(f.lat[r, c]), "lon": _r(f.lon[r, c])}, "x_unit": unit, "y": "brightness temperature (K)" if d.axis != "wavelength" else "value", "channels": len(x), "showing_every": s, "spectrum": [[_r(a, 7), _r(b)] for a, b in zip(x[::s], y[::s])]}, Image(data=chart_png({"kind": "line", "title": t, "x": unit, "y": "", "lines": [{"name": t, "x": _n(x), "y": _n(y)}]}), format="png") if picture else None
 
 
 STATES = {x[:-3].lower(): x[-2:] for x in "Alabama AL,Alaska AK,Arizona AZ,Arkansas AR,California CA,Colorado CO,Connecticut CT,Delaware DE,Florida FL,Georgia GA,Hawaii HI,Idaho ID,Illinois IL,Indiana IN,Iowa IA,Kansas KS,Kentucky KY,Louisiana LA,Maine ME,Maryland MD,Massachusetts MA,Michigan MI,Minnesota MN,Mississippi MS,Missouri MO,Montana MT,Nebraska NE,Nevada NV,New Hampshire NH,New Jersey NJ,New Mexico NM,New York NY,North Carolina NC,North Dakota ND,Ohio OH,Oklahoma OK,Oregon OR,Pennsylvania PA,Rhode Island RI,South Carolina SC,South Dakota SD,Tennessee TN,Texas TX,Utah UT,Vermont VT,Virginia VA,Washington WA,West Virginia WV,Wisconsin WI,Wyoming WY,Puerto Rico PR".split(",")}
@@ -419,17 +435,6 @@ def sample_result(result_id: str, points: Annotated[list[tuple[float, float]] | 
         k = 111.2 ** 2 * np.cos(np.radians(f.lat)); lo = np.degrees(np.unwrap(np.radians(np.nan_to_num(f.lon)), axis=1)); area = np.abs(np.gradient(f.lat, axis=0) * np.gradient(lo, axis=1) - np.gradient(f.lat, axis=1) * np.gradient(lo, axis=0)) * k
         n = w & np.isfinite(f.values); d["limit"] = {"pixels": int(m.sum()), "share_percent": _r(100 * m.sum() / max(1, n.sum()), 3), "area_km2": _r(np.nansum(area[m]), 3), "separate_patches": int(label(m)[1])}
     return d
-
-
-@tool(ToolAnnotations(read_only_hint=True, open_world_hint=False))
-def combine_results(a: Annotated[str, Arg(description="First result_id")], b: Annotated[str, Arg(description="Second result_id")], how: Literal["a-b", "a+b", "a/b", "(a-b)/(a+b)"] = "a-b", picture: Pic = True):
-    """Arithmetic on two results that share the same pixels, such as two bands of one image. Differences between bands pick out moisture, dust, fog, fire or ash."""
-    f, g = _result(a)[0], _result(b)[0]
-    if f.shape != g.shape: raise ToolError(f"These results have different sizes, {f.shape[::-1]} and {g.shape[::-1]}. Fetch both from the same area with the same detail")
-    if not np.allclose(f.lat[::50, ::50], g.lat[::50, ::50], atol=.1, equal_nan=True): raise ToolError("These results cover different places")
-    r = {"a-b": lambda: f - g, "a+b": lambda: f + g, "a/b": lambda: f / g, "(a-b)/(a+b)": lambda: (f - g) / (f + g)}[how](); r.name = how.replace("a", f.name).replace("b", g.name) if how in ("a-b", "a+b", "a/b") else f"Normalized difference of {f.name} and {g.name}"
-    if how in ("a-b", "a+b", "a/b"): r.name = f"{f.name} {how[1]} {g.name}"
-    return _answer(r, picture, note=None if f.time == g.time else f"The two times differ: {f.time} and {g.time}")
 
 
 @tool(ToolAnnotations(read_only_hint=True, open_world_hint=False))
@@ -485,6 +490,19 @@ def python_tool():
         d = {"printed": out.getvalue()[-20000:], "value": None if v is None else repr(v)[:8000]}; f = space.get("result", v)
         if isinstance(f, F): d["result_id"] = _keep(f)
         return d
+
+
+from studio import agent_maps  # noqa: E402
+agent_maps.register(sys.modules[__name__])
+
+
+def _trim(x, names=False):
+    """Takes the titles the schema maker adds out again: they only repeat the names, and every agent has to read them."""
+    if isinstance(x, list): return [_trim(v) for v in x]
+    return {k: _trim(v, k in ("properties", "$defs")) for k, v in x.items() if names or k != "title"} if isinstance(x, dict) else x
+
+
+for _t in app._tool_manager.list_tools(): _t.parameters = _trim(_t.parameters)
 
 
 def main():

@@ -30,7 +30,7 @@ def test_sampling(spot):
 def test_statistics_near_a_place(spot):
     _, d, _ = call("sample_result", result_id=spot, lat=46, lon=-92, radius_km=50); assert d["statistics"]["lowest"]["value"] == 280
 def test_combining(spot):
-    _, d, im = call("combine_results", a=spot, b=spot); assert d["statistics"]["mean"] == 0 and d["result_id"] != spot and base64.b64decode(im[0].data)[:4] == b"\x89PNG"
+    _, d, im = call("calculate", formula="a - b", inputs={"a": spot, "b": spot}); assert d["statistics"]["mean"] == 0 and d["result_id"] != spot and base64.b64decode(im[0].data)[:4] == b"\x89PNG"
 def test_drawing(spot): _, d, im = call("draw_result", result_id=spot, lat=43, lon=-89, radius_km=200, marks=[{"lat": 43, "lon": -89, "name": "x"}], contours_from=spot); assert len(im) == 1
 @pytest.mark.parametrize("n", ["a.nc", "b.kmz", "c.png"])
 def test_saving_stays_in_exports_and_never_overwrites(spot, n):
