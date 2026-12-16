@@ -1,5 +1,6 @@
 // One connection to the kernel. Everything the page does to data is a piece of Python sent through run().
-export const token=location.hash.slice(1);
+// the key comes with the first link and is remembered, so the plain address and reloads work too
+export const token=(()=>{const h=location.hash.slice(1);try{if(h)localStorage.setItem('studio-key',h);return h||localStorage.getItem('studio-key')||''}catch{return h}})();
 const on={};export const listen=(t,f)=>(on[t]??=[]).push(f);const emit=(t,m)=>(on[t]||[]).forEach(f=>f(m));
 let ws,ref=0,tries=0;const waiting=new Map(),jobs=new Map(),early=new Map();export const kernel={busy:false,up:false};
 export const get=async(p,o={})=>{const r=await fetch('/api/'+p,{...o,headers:{'X-Token':token}});if(r.status==403)throw Error('Open the full link that Studio printed when it started.');const j=await r.json();if(j.error)throw Error(j.error);return j};

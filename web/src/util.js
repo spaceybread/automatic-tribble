@@ -1,3 +1,5 @@
+/** Scrolls one list to show something in it. scrollIntoView would also move the page when the list is in a hidden window. */
+export const reveal=(box,e)=>{if(!box?.clientHeight)return;const b=box.getBoundingClientRect(),r=e.getBoundingClientRect();if(r.top<b.top||r.height>b.height)box.scrollTop+=r.top-b.top-8;else if(r.bottom>b.bottom)box.scrollTop+=r.bottom-b.bottom+8};
 export const $=s=>document.querySelector(s);
 export const el=(t,p={},...k)=>{const e=document.createElement(t);for(const[a,v]of Object.entries(p)){if(v==null)continue;if(a=='class')e.className=v;else if(a=='style')e.style.cssText=v;else if(a.startsWith('on')||a in e&&!a.startsWith('aria'))e[a]=v;else e.setAttribute(a,v)}e.append(...k.flat(3).filter(x=>x!=null&&x!==false));return e};
 export const bytes=b=>Uint8Array.from(atob(b),c=>c.charCodeAt(0));
