@@ -72,4 +72,9 @@ Agents cannot run code through this unless you add `--allow-python` after `mcp.s
 
 The server listens on this computer only and needs the token in the link, because the notebook can run any code.
 
+## License
+Copyright 2026 the McIDAS-V Studio authors.
+
+McIDAS-V Studio is free software: you can redistribute it and/or modify it under the terms of the GNU Lesser General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It comes without any warranty. See `LICENSE`, and `licenses/GPL-3.0.txt`, which it builds on.
+
 Material from McIDAS-V, IDV and others is listed in `THIRD_PARTY.md`.
