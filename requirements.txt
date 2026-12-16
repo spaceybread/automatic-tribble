@@ -18,3 +18,4 @@ pytest
 jax
 tensorflow
 metpy
+sgp4

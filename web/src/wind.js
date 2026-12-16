@@ -1,5 +1,7 @@
 // Wind as moving particles or barbs, on a canvas above the map. Both read the gridded u and v directly.
 import {blob} from './api.js';
+/** One barb for a speed in knots. The staff runs from the origin back along -x, so rotate to the way the wind blows first. */
+export function barb(g,v){if(v<2.5){g.beginPath();g.arc(0,0,3,0,7);g.stroke();return}let r=Math.round(v/5)*5,at=-24;g.beginPath();g.moveTo(0,0);g.lineTo(at,0);while(r>=50){g.stroke();g.beginPath();g.moveTo(at,0);g.lineTo(at+3,-9);g.lineTo(at+6,0);g.fill();g.beginPath();r-=50;at+=7}while(r>=10){g.moveTo(at,0);g.lineTo(at-4,-9);r-=10;at+=4}if(r>=5){if(at==-24)at+=4;g.moveTo(at,0);g.lineTo(at-2,-5)}g.stroke()}
 export class Wind{
   constructor(map,spec){this.map=map;this.spec=spec;this.c=document.createElement('canvas');this.c.className='wind';map.getCanvasContainer().append(this.c);this.p=[];this.clear=()=>{this.still=performance.now()+120;this.g?.clearRect(0,0,this.c.width,this.c.height)};map.on('move',this.clear);map.on('resize',this.clear);this.load();this.loop=this.loop.bind(this);this.raf=requestAnimationFrame(this.loop)}
   async load(){const f=this.f=this.spec.frames[0];this.d=new Float32Array(await blob(f.uv))}
@@ -15,5 +17,5 @@ export class Wind{
     const c=this.spec.color;['rgba(255,255,255,.5)','rgba(255,255,255,.85)','#ffe27a'].forEach((z,i)=>{g.strokeStyle=c||z;g.beginPath();for(let j=0;j<lines[i].length;j+=2){g.moveTo(lines[i][j].x,lines[i][j].y);g.lineTo(lines[i][j+1].x,lines[i][j+1].y)}g.stroke()})}
   barbs(){if(this.drawn)return;this.drawn=1;const g=this.g,S=46;g.clearRect(0,0,this.W,this.H);g.lineWidth=1.4;g.strokeStyle=g.fillStyle=this.spec.color||'#fff';g.shadowColor='#000';g.shadowBlur=2;const k=/kt|knot/.test(this.spec.unit)?1:1.94384;
     for(let y=S/2;y<this.H;y+=S)for(let x=S/2;x<this.W;x+=S){const l=this.map.unproject([x,y]),b=this.map.project(l);if(Math.hypot(b.x-x,b.y-y)>3)continue;const w=this.at(l.lng,l.lat);if(!w)continue;const v=Math.hypot(...w)*k;g.save();g.translate(x,y);if(v<2.5){g.beginPath();g.arc(0,0,3,0,7);g.stroke();g.restore();continue}
-      const n=this.map.project([l.lng+w[0]*.01/Math.cos(l.lat*Math.PI/180),l.lat+w[1]*.01]);g.rotate(Math.atan2(n.y-y,n.x-x));if(l.lat<0)g.scale(1,-1);let r=Math.round(v/5)*5,at=-24;g.beginPath();g.moveTo(0,0);g.lineTo(at,0);while(r>=50){g.stroke();g.beginPath();g.moveTo(at,0);g.lineTo(at+3,-9);g.lineTo(at+6,0);g.fill();g.beginPath();r-=50;at+=7}while(r>=10){g.moveTo(at,0);g.lineTo(at-4,-9);r-=10;at+=4}if(r>=5){if(at==-24)at+=4;g.moveTo(at,0);g.lineTo(at-2,-5)}g.stroke();g.restore()}}
+      const n=this.map.project([l.lng+w[0]*.01/Math.cos(l.lat*Math.PI/180),l.lat+w[1]*.01]);g.rotate(Math.atan2(n.y-y,n.x-x));if(l.lat<0)g.scale(1,-1);barb(g,v);g.restore()}}
 }

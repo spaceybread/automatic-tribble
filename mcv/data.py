@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 from .engine import engine, read, EngineError
 from .field import Field, _Nav
-from .nexrad import RadarVolume, is_level2
+from .nexrad import RadarVolume, is_level2, _when
 
 ABI = {1: (0.47, "Haze"), 2: (0.64, "Visible"), 3: (0.86, "Vegetation"), 4: (1.37, "Cirrus"), 5: (1.61, "Snow and ice"), 6: (2.24, "Particles"), 7: (3.89, "Fire and fog"), 8: (6.17, "High water vapor"),
        9: (6.93, "Mid water vapor"), 10: (7.34, "Low water vapor"), 11: (8.44, "Cloud phase"), 12: (9.61, "Ozone"), 13: (10.3, "Clean infrared"), 14: (11.2, "Infrared"), 15: (12.3, "Dirty infrared"), 16: (13.3, "CO2")}
@@ -232,20 +232,92 @@ class Grid(Collection):
         if not self.variables: raise ValueError("No gridded fields in this file")
         super().__init__(Path(str(path)).name, {k: (lambda k=k: self.get(k)) for k in self.variables})
     def get(self, variable, level=None, time=None):
-        """One 2-D slice. level is a value such as 500, matched to the nearest. time is an index; left out, it is the time nearest now."""
+        """One 2-D slice. level is a value such as 500, matched to the nearest. time is an index or a UTC time such as '2026-01-31 12:00'; left out, it is the time nearest now."""
         v = self.variables.get(variable)
         if v is None: raise KeyError(f"No field called {variable}")
-        if time is None:
-            ts = [dt.datetime.fromisoformat(t.replace("Z", "+00:00")) for t in v["times"]]; now = dt.datetime.now(dt.timezone.utc)
-            time = min(range(len(ts)), key=lambda i: abs(ts[i] - now)) if ts and ts[0] <= now <= ts[-1] else 0
-        z = 0
+        time = self._time(v, time); z = 0
         if level is not None and v["levels"]: z = int(np.abs(np.array(v["levels"], float) - level).argmin())
         lev = f" at {v['levels'][z]:g} {v.get('levelUnit') or ''}".rstrip() if v["levels"] else ""
         f = _field(engine("grid_get", id=self._id, variable=variable, level=z, time=time), name=(v["description"] or variable) + lev, time=v["times"][time] if v["times"] else None)
         la, lo = f.lat, f.lon; dx = float(lo[0, 1] - lo[0, 0])
         if 359 < dx * f.shape[1] < 361 and np.allclose(lo[0], lo[-1]):           # global: repeat the first column so there is no seam
             f = Field(np.c_[f.values, f.values[:, :1]], np.c_[la, la[:, :1]], np.c_[lo, lo[:, :1]], f.name, f.unit, f.time)
+        f.meta = {"grid": self, "variable": variable, "time": time}
         return f
+
+    def _time(self, v, time=None):
+        if time is not None and not isinstance(time, (str, dt.datetime)): return int(time)
+        ts = [dt.datetime.fromisoformat(t.replace("Z", "+00:00")) for t in v["times"]]
+        if not ts: return 0
+        if time is None:
+            now = dt.datetime.now(dt.timezone.utc)
+            if not ts[0] <= now <= ts[-1]: return 0
+        else:
+            now = _when(time)
+            if not ts[0] - dt.timedelta(hours=6) <= now <= ts[-1] + dt.timedelta(hours=6): raise ValueError(f"This data runs from {ts[0]:%Y-%m-%d %H:%M} to {ts[-1]:%Y-%m-%d %H:%M} UTC")
+        return min(range(len(ts)), key=lambda i: abs(ts[i] - now))
+
+    def _axes(self, variable):
+        """Latitudes and longitudes of the grid. One-dimensional when the grid is even."""
+        if not hasattr(self, "_geo"): self._geo = {}
+        v = self.variables.get(variable)
+        if v is None: raise KeyError(f"No field called {variable}")
+        k = v["ny"], v["nx"]
+        if k not in self._geo:
+            r = engine("grid_get", id=self._id, variable=variable, level=0, time=0); Path(r["values"][0]).unlink(missing_ok=True); la, lo = read(r["lat"], k), read(r["lon"], k)
+            self._geo[k] = (la[:, 0].astype(float), np.degrees(np.unwrap(np.radians(lo[0].astype(float)))), True) if np.allclose(la[:, 0], la[:, -1], atol=1e-3) and np.allclose(lo[0], lo[-1], atol=1e-3) else (la, lo, False)
+        return self._geo[k]
+
+    def _index(self, variable, lat, lon):
+        """Row and column, with fractions, of places on the grid. NaN outside it."""
+        la, lo, even = self._axes(variable); lat, lon = np.atleast_1d(np.asarray(lat, float)), np.atleast_1d(np.asarray(lon, float))
+        if not even:
+            from scipy.spatial import cKDTree
+            k = np.cos(np.radians(lat.mean())); d, i = cKDTree(np.c_[la.ravel(), lo.ravel() * k]).query(np.c_[lat, ((lon + 180) % 360 - 180) * k])
+            r, c = np.unravel_index(i, la.shape); size = np.hypot(*(np.abs(np.gradient(z)).max() for z in (la[:, la.shape[1] // 2], lo[la.shape[0] // 2] * k))) * 2
+            return np.where(d < size, r, np.nan), np.where(d < size, c, np.nan)
+        y = np.arange(len(la)); r = np.interp(lat, la, y, np.nan, np.nan) if la[-1] > la[0] else np.interp(lat, la[::-1], y[::-1], np.nan, np.nan)
+        dx = (lo[-1] - lo[0]) / (len(lo) - 1); c = ((lon - lo[0]) % 360) / dx
+        if abs(dx) * len(lo) < 359: c = np.where(c <= len(lo) - 1, c, np.nan)
+        return r, c
+
+    def along(self, variable, lat, lon, times=None, level=None):
+        """Values at places, for every level: an array (time, level, place). Blended between grid points."""
+        v = self.variables.get(variable); r, c = self._index(variable, lat, lon); ok = np.isfinite(r) & np.isfinite(c)
+        if not ok.any(): raise ValueError("Those places are outside this grid")
+        n = v["nx"]; la, lo, even = self._axes(variable); around = even and abs((lo[-1] - lo[0]) / (n - 1)) * n > 359
+        y0, y1 = int(np.floor(r[ok].min())), min(v["ny"] - 1, int(np.floor(r[ok].max())) + 1); x0, x1 = int(np.floor(c[ok].min())), int(np.floor(c[ok].max())) + 1
+        if x1 > n - 1:
+            if around: x0, x1 = 0, n - 1
+            else: x1 = n - 1
+        t = (self._time(v),) * 2 if times is None else times; nz = max(1, len(v["levels"]))
+        z = (0, nz - 1) if level is None else (int(np.abs(np.array(v["levels"], float) - level).argmin()),) * 2
+        q = engine("grid_cube", id=self._id, variable=variable, t=list(t), z=list(z), y=[y0, y1], x=[x0, x1]); a = read(q["values"], q["shape"]).astype(float)
+        if around and (x0, x1) == (0, n - 1): a = np.concatenate([a, a[..., :1]], -1)
+        rr, cc = r - y0, c - x0; i, j = np.clip(np.floor(np.where(ok, rr, 0)).astype(int), 0, a.shape[2] - 1), np.clip(np.floor(np.where(ok, cc, 0)).astype(int), 0, a.shape[3] - 1)
+        i2, j2 = np.minimum(i + 1, a.shape[2] - 1), np.minimum(j + 1, a.shape[3] - 1); s, u = np.where(ok, rr - i, np.nan), np.where(ok, cc - j, np.nan)
+        return (a[:, :, i, j] * (1 - u) + a[:, :, i, j2] * u) * (1 - s) + (a[:, :, i2, j] * (1 - u) + a[:, :, i2, j2] * u) * s
+
+    def heights(self, variable):
+        """(levels, is_pressure). Pressure comes back in hPa."""
+        v = self.variables[variable]; z = np.array(v["levels"], float); u = (v.get("levelUnit") or "").lower()
+        if len(z) < 2: raise ValueError(f"{variable} has only one level. Pick a field with several, such as one ending in _isobaric")
+        return (z / 100, True) if u == "pa" else (z, u in ("hpa", "mb", "mbar", "millibar", "millibars"))
+
+    def sounding(self, lat, lon, time=None):
+        """The forecast column over a place, ready for plot_skewt()."""
+        from .obs import Sounding
+        def pick(*w): return next((k for x in w for k in self.variables if k.lower().startswith(x) and len(self.variables[k]["levels"]) > 5 and self.heights(k)[1]), None)
+        n = {"t": pick("temperature_iso", "temperature"), "rh": pick("relative_humidity_iso", "relative_humidity"), "u": pick("u-component_of_wind_iso", "u-component"), "v": pick("v-component_of_wind_iso", "v-component"), "z": pick("geopotential_height_iso", "geopotential_height")}
+        if not (n["t"] and n["rh"]): raise ValueError("A sounding needs temperature and relative humidity on pressure levels")
+        t = self._time(self.variables[n["t"]], time); when = self.variables[n["t"]]["times"][t]; p = np.sort(self.heights(n["t"])[0])[::-1]; col = {}
+        for k, name in n.items():
+            if name:
+                q = self.heights(name)[0]; o = np.argsort(q); i = self._time(self.variables[name], when); a = self.along(name, lat, lon, (i, i))[0, :, 0]
+                col[k] = np.interp(np.log(p), np.log(q[o]), a[o], np.nan, np.nan)
+        T = col["t"] - 273.15; e = np.clip(col["rh"], 0.5, 100) / 100 * 6.112 * np.exp(17.67 * T / (T + 243.5)); L = np.log(e / 6.112); keep = p >= 50
+        none = np.full(len(p), np.nan); k = 1.943844
+        return Sounding(p[keep], T[keep], (243.5 * L / (17.67 - L))[keep], (col.get("u", none) * k)[keep], (col.get("v", none) * k)[keep], col.get("z", none)[keep], f"Forecast at {lat:.1f}, {lon:.1f}", float(lat), float(lon), when)
 
 
 def gfs(resolution="1p0"):

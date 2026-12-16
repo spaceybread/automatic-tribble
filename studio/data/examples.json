@@ -90,6 +90,54 @@
   "code": "scan = radar('KTLX', '2013-05-20 20:17')\nshow(scan.cappi(5))"
  },
  {
+  "group": "Balloons and stations",
+  "name": "Skew-T before the Moore tornado",
+  "about": "The morning balloon from Norman, with storm energy, wind shear and a hodograph",
+  "code": "balloon = sounding('KOUN', '2013-05-20 12:00')\nplot_skewt(balloon)"
+ },
+ {
+  "group": "Balloons and stations",
+  "name": "Weather stations now",
+  "about": "Temperature, dewpoint, wind, clouds and pressure. Zoom in for more, point to read a report",
+  "code": "show(goes(13), cmap='Gray scale')\nshow_stations()"
+ },
+ {
+  "group": "Balloons and stations",
+  "name": "Moore: radar and stations together",
+  "about": "Airport reports around the storm, at the same time",
+  "code": "show(radar('KTLX', '2013-05-20 20:03'))\nshow_stations(stations('2013-05-20 20:03', ['OK', 'KS', 'TX', 'AR']))"
+ },
+ {
+  "group": "Balloons and stations",
+  "name": "Model sounding",
+  "about": "What the GFS forecast says a balloon over Madison would find",
+  "code": "plot_skewt(gfs().sounding(43.07, -89.40))"
+ },
+ {
+  "group": "Forecast in depth",
+  "name": "Slice through the jet stream",
+  "about": "Wind from Canada to the Gulf, with temperature as lines",
+  "code": "g = gfs()\nu = 'u-component_of_wind_isobaric'\nshow(g.get(u, level=25000))\nline([60, 25], [-95, -95])\nplot_section(g, u, (60, -95), (25, -95), lines='Temperature_isobaric')"
+ },
+ {
+  "group": "Forecast in depth",
+  "name": "Three days over one place",
+  "about": "Time and height: damp layers arriving and leaving over Madison",
+  "code": "plot_time_height(gfs(), 'Relative_humidity_isobaric', 43.07, -89.40, hours=72, cmap='BrBG')"
+ },
+ {
+  "group": "Forecast in depth",
+  "name": "Weather marching east (Hovmöller)",
+  "about": "500 hPa height along 45° N for a week. Slanted stripes are moving waves",
+  "code": "plot_hovmoller(gfs(), 'Geopotential_height_isobaric', 45, level=50000, hours=168)"
+ },
+ {
+  "group": "Satellite orbits",
+  "name": "Where Suomi NPP flies next",
+  "about": "One orbit with times, the VIIRS swath, and when Madison can see it",
+  "code": "track('SUOMI NPP')\nring(43.07, -89.40, satellite='SUOMI NPP')\norbit('SUOMI NPP').passes(43.07, -89.40, days=2)"
+ },
+ {
   "group": "HYDRA2",
   "name": "Sounder spectrum",
   "about": "AIRS sees 2,378 channels. Two places, two spectra",

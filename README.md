@@ -32,6 +32,11 @@ show(m['B31'] - m['B32'])
 scan = radar('KTLX', '2013-05-20 20:17')         # any NEXRAD radar, live or back to 1991
 show(scan['velocity'])
 plot_slice(scan, (35.15, -97.95), (35.45, -97.40))
+plot_skewt(sounding('KOUN', '2013-05-20 12:00')) # weather balloons, or gfs().sounding(lat, lon)
+show_stations()                                  # airport reports, live or past
+plot_section(gfs(), 'Temperature_isobaric', (60, -95), (25, -95))
+track('SUOMI NPP')                               # where it flies next
+show(ir).save('infrared.kmz')                    # or .nc
 ```
 
 A `Field` is a numpy-like array that knows its latitude, longitude, unit and time.

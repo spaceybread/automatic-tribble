@@ -111,6 +111,7 @@ async def examples(r):
     x = json.loads((ROOT / "studio" / "data" / "examples.json").read_text()); gone = {k for k, p in _samples.items() if not (SAMPLES / p).exists()}
     return JSONResponse([{**e, "missing": sorted(gone & set(re.findall(r"sample\('(\w+)'\)", e["code"])))} for e in x])
 async def radars(r): return FileResponse(ROOT / "studio" / "data" / "radars.json")
+async def balloons(r): return FileResponse(ROOT / "studio" / "data" / "balloons.json")
 
 
 async def files(r):
@@ -174,7 +175,7 @@ async def life(app):
 
 
 app = Starlette(lifespan=life, middleware=[Middleware(Guard)], routes=[
-    WebSocketRoute("/api/ws", socket), Route("/api/blob/{h}", blob), Route("/api/catalog", catalog), Route("/api/examples", examples), Route("/api/radars", radars), Route("/api/files", files),
+    WebSocketRoute("/api/ws", socket), Route("/api/blob/{h}", blob), Route("/api/catalog", catalog), Route("/api/examples", examples), Route("/api/radars", radars), Route("/api/balloons", balloons), Route("/api/files", files),
     Route("/api/notebooks", books), Route("/api/notebooks/{name}", notebook, methods=["GET", "PUT"]), Mount("/", StaticFiles(directory=ROOT / "studio" / "static", html=True, check_dir=False))])
 
 

@@ -185,6 +185,11 @@ class Layer:
         if not same:
             c, r = _style(f, None, None); self._s["cmap"], self._s["rgb"] = _table(c); self._s["range"] = r
         _publish()
+    def save(self, path):
+        """Writes this layer to a file: .kmz for Google Earth (loops keep their times), or .nc for the data itself."""
+        from .export import save
+        if self._s["kind"] != "image" or not self.fields: raise ValueError("Only images from data can be saved this way. Export image saves the whole map as a picture")
+        return save(path, self.fields, self._s["rgb"], self._s["range"], self._s.get("hide"), self.name)
     def remove(self):
         if self in self.panel.layers: self.panel.layers.remove(self)
         _publish()
@@ -240,6 +245,7 @@ def state():
             if g: gs[g["id"]] = g; d["granule"] = g["id"]; d["channel"] = l.field.meta["channel"]
             r = l.field.meta.get("radar") if l.field is not None else None
             if r is not None: d["radar"] = {"site": r.site, "products": r.products, "tilts": r.tilts(l.product), "product": l.product, "tilt": l.tilt}
+            if l.field is not None and "grid" in l.field.meta: d["grid"] = len(l.field.meta["grid"].variables[l.field.meta["variable"]]["levels"]) > 1
             ls.append(d)
         out.append({"id": p.id, "layers": ls})
     return {"panels": out, "active": S["active"].id if S["active"] else None, "granules": gs}
@@ -329,7 +335,7 @@ def contour(field, levels=10, color=None, cmap=None, width=1.4, name=None, label
     return _add(s, [f], new, name)
 
 
-def points(lat, lon=None, values=None, text=None, cmap="viridis", range=None, size=6, color=None, name="Points", unit=None, new=False):
+def points(lat, lon=None, values=None, text=None, cmap="viridis", range=None, size=6, color=None, name="Points", unit=None, new=False, _move=True):
     """Dots or labels at locations. Also accepts a pandas table that has lat and lon columns."""
     if hasattr(lat, "columns"):
         t = lat; col = {c.lower(): c for c in t.columns}
@@ -343,16 +349,35 @@ def points(lat, lon=None, values=None, text=None, cmap="viridis", range=None, si
     tx = None if text is None else [text] * n if isinstance(text, str) else [str(x) for x in text]
     ok = np.isfinite(la) & np.isfinite(lo)
     d = [{"p": [round(float(lo[i]), 5), round(float(la[i]), 5)], "v": None if v is None or not np.isfinite(v[i]) else float(v[i]), "t": tx[i] if tx else None} for i in np.where(ok)[0]]
-    s = {"kind": "points", "name": name, "unit": unit, "size": float(size), "color": color, "frames": [{"time": None, "points": _blob(np.frombuffer(json.dumps(d).encode(), "u1"))}]}
+    s = {"kind": "points", "name": name, "unit": unit, "size": float(size), "color": color, "bounds": _bounds(la, lo) if _move else None, "frames": [{"time": None, "points": _blob(np.frombuffer(json.dumps(d).encode(), "u1"))}]}
     if v is not None and color is None:
         s["cmap"], s["rgb"] = _table(cmap); r = range or np.nanpercentile(v, [2, 98]); s["range"] = [float(r[0]), float(r[1]) if r[1] > r[0] else float(r[0]) + 1]
     return _add(s, None, new, name)
 
 
+def _cut(lat, lon):
+    """A path as pieces that never cross the date line."""
+    la, lo = np.asarray(lat, float), np.asarray(lon, float); ok = np.isfinite(la) & np.isfinite(lo); la, lo = la[ok], (lo[ok] + 180) % 360 - 180
+    if len(la) < 2: raise ValueError("A line needs at least two points")
+    far = np.degrees(np.unwrap(np.radians(lo))); world = np.round((far - lo) / 360); parts = []                    # cut where it crosses the date line
+    for w in np.unique(world):
+        for i in np.split(np.where(world == w)[0], np.where(np.diff(np.where(world == w)[0]) > 1)[0] + 1):
+            a, b = max(0, i[0] - 1), min(len(la), i[-1] + 2); parts.append({"z": 0, "xy": np.round(np.c_[far[a:b] - 360 * w, la[a:b]], 5).tolist()})
+    return parts
+
+
+def _bounds(la, lo):
+    """West, east, south, north of some places, so the map can move to them. Handles places either side of the date line."""
+    la, lo = np.asarray(la, float), np.asarray(lo, float); ok = np.isfinite(la) & np.isfinite(lo); la, lo = la[ok], lo[ok]
+    if not len(la): return None
+    if np.ptp(lo) > 180 and np.ptp(lo % 360) < np.ptp(lo): lo = lo % 360
+    w, e, s, n = np.percentile(lo, 1), np.percentile(lo, 99), np.percentile(la, 1), np.percentile(la, 99); return [float(x) for x in (w - 0.5, e + 0.5, max(-85, s - 0.5), min(85, n + 0.5))]
+
+
 def line(lat, lon, color="#ffd23f", width=2.5, name="Line", new=False):
     """A path, such as a storm track or a satellite's orbit."""
-    c = np.round(np.c_[np.asarray(lon, float), np.asarray(lat, float)], 5)
-    return _add({"kind": "contour", "name": name, "unit": None, "color": color, "width": float(width), "labels": False, "frames": [{"time": None, "lines": _blob(np.frombuffer(json.dumps([{"z": 0, "xy": c.tolist()}]).encode(), "u1"))}]}, None, new, name)
+    parts = _cut(lat, lon)
+    return _add({"kind": "contour", "name": name, "unit": None, "color": color, "width": float(width), "labels": False, "bounds": _bounds(lat, lon), "frames": [{"time": None, "lines": _blob(np.frombuffer(json.dumps(parts).encode(), "u1"))}]}, None, new, name)
 
 
 def wind(u, v, style="flow", name="Wind", color=None, new=False):

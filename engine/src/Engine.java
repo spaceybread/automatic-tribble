@@ -298,6 +298,39 @@ public class Engine {
     return r.put("lat", write(id + "_lat", la)).put("lon", write(id + "_lon", lo));
   }
 
+  /** A block of a grid, always ordered time, level, row, column. Ranges are inclusive. */
+  static Object gridCube(JsonNode a) throws Exception {
+    GridDataset d = (GridDataset) held.get(a.get("id").asText());
+    if (d == null) throw new Exception("That file has been closed");
+    GeoGrid g = d.findGridByName(a.get("variable").asText());
+    if (g == null) throw new Exception("No variable named " + a.get("variable").asText());
+    int rank = g.getVariable().getRank();
+    int[] dims = { g.getTimeDimensionIndex(), g.getZDimensionIndex(), g.getYDimensionIndex(), g.getXDimensionIndex() };
+    String[] keys = { "t", "z", "y", "x" };
+    int[] from = new int[rank], size = new int[rank], shape = new int[4];
+    java.util.Arrays.fill(size, 1);
+    for (int k = 0; k < 4; k++) {
+      if (dims[k] < 0) { shape[k] = 1; continue; }
+      int lo = a.get(keys[k]).get(0).asInt(), hi = a.get(keys[k]).get(1).asInt();
+      from[dims[k]] = lo; size[dims[k]] = shape[k] = hi - lo + 1;
+    }
+    ucar.ma2.Array v;
+    synchronized (d) { v = g.getVariable().read(from, size); }
+    int nt = shape[0], nz = shape[1], ny = shape[2], nx = shape[3], p = 0;
+    float[] val = new float[Math.multiplyExact(Math.multiplyExact(nt * nz, ny), nx)];
+    ucar.ma2.Index ix = v.getIndex();
+    int[] at = new int[rank];
+    for (int t = 0; t < nt; t++) for (int z = 0; z < nz; z++) for (int j = 0; j < ny; j++) for (int i = 0; i < nx; i++) {
+      int[] w = { t, z, j, i };
+      for (int k = 0; k < 4; k++) if (dims[k] >= 0) at[dims[k]] = w[k];
+      double x = v.getDouble(ix.set(at));
+      val[p++] = g.isMissingData(x) ? Float.NaN : (float) x;
+    }
+    ObjectNode r = J.createObjectNode();
+    ArrayNode s = r.putArray("shape"); for (int n : shape) s.add(n);
+    return r.put("values", write(id("cube"), val));
+  }
+
   static Object release(JsonNode a) throws Exception {
     Object o = held.remove(a.get("id").asText());
     if (o instanceof GridDataset g) g.close();
@@ -312,7 +345,7 @@ public class Engine {
     byte[] token = System.getenv("STUDIO_TOKEN").getBytes();
     ops.put("ping", a -> "ok"); ops.put("nav", Engine::nav); ops.put("datasets", Engine::datasets); ops.put("image", Engine::image);
     ops.put("hydra_open", Engine::hydraOpen); ops.put("hydra_channels", Engine::hydraChannels); ops.put("hydra_image", Engine::hydraImage); ops.put("hydra_spectra", Engine::hydraSpectra);
-    ops.put("grid_open", Engine::gridOpen); ops.put("grid_get", Engine::gridGet); ops.put("release", Engine::release);
+    ops.put("grid_open", Engine::gridOpen); ops.put("grid_get", Engine::gridGet); ops.put("grid_cube", Engine::gridCube); ops.put("release", Engine::release);
     HttpServer s = HttpServer.create(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 0);
     s.setExecutor(Executors.newFixedThreadPool(8));
     s.createContext("/", x -> {
