@@ -39,6 +39,9 @@ track('SUOMI NPP')                               # where it flies next
 show(ir).save('infrared.kmz')                    # or .nc
 ```
 
+## Arrange it your way
+Every map, tool and chart is a window. Drag a tab to dock it on any side, or hold Shift to float it. The buttons on each window collapse it, fill the screen with it, or open a menu to move it without dragging. **Windows** opens and closes them. **Layouts** has ready-made arrangements, saves your own, lines up the maps and locks everything in place. Your arrangement is remembered in the browser.
+
 A `Field` is a numpy-like array that knows its latitude, longitude, unit and time.
 
 ## Layout
