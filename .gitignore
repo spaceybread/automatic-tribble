@@ -8,6 +8,7 @@ __pycache__/
 .DS_Store
 *.egg-info/
 notebooks/
+exports/
 
 # Logs McIDAS-V classes write when no userpath is set
 mcv.userpath_IS_UNDEFINED/

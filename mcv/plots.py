@@ -71,6 +71,9 @@ def _section_spec(grid, variable, start, end, time=None, lines=None, top=100, cm
     if lines is not None:
         if lines not in grid.variables: raise KeyError(f"No field called {lines}")
         k = grid._time(grid.variables[lines], when); over = _levels(grid, lines, grid.along(lines, la, lo, (k, k))[0], top)[0]
+    if more:
+        low = grid.ground(la, lo, when)
+        if low is not None: under = np.exp(-np.linspace(*yr, a.shape[0]))[:, None] > low[None]; a = np.where(under, np.nan, a); over = None if over is None else np.where(under, np.nan, over)      # below the ground
     title = name + (f", lines show {_name(grid, lines)[0].lower()}" if lines else "") + (f", {when[:16].replace('T', ' ')} UTC" if when else "")
     return _image(a, title, unit, cmap, range, f"Distance (km), from {start[0]:.1f}, {start[1]:.1f} to {end[0]:.1f}, {end[1]:.1f}", (0, d / 1000), y, yr, over, **more)
 

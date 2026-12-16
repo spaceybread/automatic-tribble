@@ -44,11 +44,32 @@ Every map, tool and chart is a window. Drag a tab to dock it on any side, or hol
 
 A `Field` is a numpy-like array that knows its latitude, longitude, unit and time.
 
+## For AI agents (MCP)
+Agents can fetch data and results directly, with no browser and without Studio running. Run `./setup.sh` once, then point the agent at `mcp.sh`.
+
+Claude Code:
+
+    claude mcp add mcidasv -- /full/path/to/mcidasv-studio/mcp.sh
+
+Most other clients take this in their settings:
+
+```json
+{"mcpServers": {"mcidasv": {"command": "/full/path/to/mcidasv-studio/mcp.sh"}}}
+```
+
+Then ask things like "how cold are the cloud tops near Madison?", "show me the radar over Moore on 20 May 2013 at 20:17 UTC", "when does NOAA 20 pass over tonight?" or "save the 11 minus 12 micron difference as netCDF".
+
+There are 17 tools: satellite images, radar scans and slices, soundings, airport reports, forecast maps, series and sections, satellite passes, and files on your computer. Each answers with numbers and usually a picture. Image results get an id, so the agent can sample, subtract, redraw or save them later. Saved files go to `exports/` and never overwrite. The agent can open any data file you can.
+
+Agents cannot run code through this unless you add `--allow-python` after `mcp.sh`, which lets them run any Python on your computer.
+
 ## Layout
 - `engine/` McIDAS-V's data layer as a small headless Java service. It loads none of McIDAS-V's interface.
 - `mcv/` the Python library: readers, `Field`, `show()` and friends.
-- `studio/` the local server and kernel. `web/` the page.
+- `studio/` the local server and kernel, and the agent tools in `mcp_server.py`. `web/` the page.
 - `tests/` run `./.venv/bin/python -m pytest`, and `tests/run_examples.py` for the gallery.
 - `COVERAGE.md` which documented McIDAS-V workflows can be reproduced.
 
 The server listens on this computer only and needs the token in the link, because the notebook can run any code.
+
+Material from McIDAS-V, IDV and others is listed in `THIRD_PARTY.md`.

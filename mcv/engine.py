@@ -1,5 +1,5 @@
 """Starts McIDAS-V's data engine and talks to it. Arrays come back as files that numpy maps directly."""
-import atexit, json, os, secrets, socket, subprocess, threading, time, urllib.request
+import atexit, json, os, secrets, shutil, socket, subprocess, threading, time, urllib.request
 from pathlib import Path
 import numpy as np
 
@@ -36,9 +36,9 @@ class Engine:
                     raise EngineError("The engine did not compile:\n" + r.stderr[-2000:])
             with socket.socket() as s:
                 s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]
-            out = RUN / "arrays"; out.mkdir(parents=True, exist_ok=True)
+            self._out = out = RUN / "arrays" / str(port); out.mkdir(parents=True, exist_ok=True)               # one folder each, so two engines never mix files
             self._token, self._url = secrets.token_hex(16), f"http://127.0.0.1:{port}/"
-            log = open(RUN / "engine.log", "w")
+            log = open(out / "engine.log", "w")
             # UTC matters: HYDRA2 parses granule times in the JVM's default zone
             self._proc = subprocess.Popen([JAVA, "-Djava.awt.headless=true", "-Duser.timezone=UTC", f"-Dmcv.userpath={RUN}", f"-Dmcv.logpath={RUN / 'mcidasv.log'}", "-Xmx" + os.environ.get("STUDIO_HEAP", "6g"), "-cp", cp, "Engine", str(port), str(out)],
                                           env={**os.environ, "STUDIO_TOKEN": self._token}, stdout=log, stderr=log, stdin=subprocess.DEVNULL)
@@ -50,11 +50,11 @@ class Engine:
                 except (OSError, EngineError):
                     if self._proc.poll() is not None:
                         break
-            raise EngineError(f"The engine did not start. See {RUN / 'engine.log'}")
+            raise EngineError(f"The engine did not start. See {out / 'engine.log'}")
 
     def stop(self):
         if self._proc and self._proc.poll() is None:
-            self._proc.terminate()
+            self._proc.terminate(); self._proc.wait(10); shutil.rmtree(self._out, ignore_errors=True)
 
     def _post(self, op, args):
         req = urllib.request.Request(self._url + op, data=json.dumps(args).encode(), headers={"X-Token": self._token})

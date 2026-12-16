@@ -41,8 +41,8 @@ def adde(server, dataset, descriptor, unit=None, mag=(1, 1), position=0, band=No
     return out if frames > 1 else out[0]
 
 
-def goes(band, sector="conus", frames=1, detail="standard", satellite="east"):
-    """The latest GOES ABI image for a band (1-16). With frames > 1 you get a list, oldest first."""
+def goes(band, sector="conus", frames=1, detail="standard", satellite="east", position=0):
+    """The latest GOES ABI image for a band (1-16). With frames > 1 you get a list, oldest first. position -1 is the image before the latest, and so on."""
     if band not in ABI: raise ValueError("ABI bands run from 1 to 16")
     if sector not in SECTORS: raise ValueError("sector can be " + ", ".join(SECTORS))
     code, n = SECTORS[sector]
@@ -50,7 +50,7 @@ def goes(band, sector="conus", frames=1, detail="standard", satellite="east"):
     k = math.ceil(n / DETAIL[detail])
     m = -k if k > 1 else 1
     um, use = ABI[band]
-    return adde("adde.ucar.edu", {"east": "EAST", "west": "WEST"}[satellite], f"{code}C{band:02d}", unit="TEMP" if band > 6 else "ALB", mag=(m, m), frames=frames, name=f"GOES-{satellite.title()} {um:g} µm {use}")
+    return adde("adde.ucar.edu", {"east": "EAST", "west": "WEST"}[satellite], f"{code}C{band:02d}", unit="TEMP" if band > 6 else "ALB", mag=(m, m), frames=frames, position=position, name=f"GOES-{satellite.title()} {um:g} µm {use}")
 
 
 class Granule:
@@ -298,6 +298,12 @@ class Grid(Collection):
         i2, j2 = np.minimum(i + 1, a.shape[2] - 1), np.minimum(j + 1, a.shape[3] - 1); s, u = np.where(ok, rr - i, np.nan), np.where(ok, cc - j, np.nan)
         return (a[:, :, i, j] * (1 - u) + a[:, :, i, j2] * u) * (1 - s) + (a[:, :, i2, j] * (1 - u) + a[:, :, i2, j2] * u) * s
 
+    def ground(self, lat, lon, when):
+        """Surface pressure (hPa) at places, or None when the file does not have it."""
+        n = next((k for k in self.variables if k.lower() in ("pressure_surface", "surface_pressure", "sp")), None)
+        if n is None: return None
+        v = self.variables[n]; t = self._time(v, when); p = self.along(n, lat, lon, (t, t))[0, 0]; return p / 100 if (v.get("unit") or "").lower() == "pa" else p
+
     def heights(self, variable):
         """(levels, is_pressure). Pressure comes back in hPa."""
         v = self.variables[variable]; z = np.array(v["levels"], float); u = (v.get("levelUnit") or "").lower()
@@ -315,7 +321,8 @@ class Grid(Collection):
             if name:
                 q = self.heights(name)[0]; o = np.argsort(q); i = self._time(self.variables[name], when); a = self.along(name, lat, lon, (i, i))[0, :, 0]
                 col[k] = np.interp(np.log(p), np.log(q[o]), a[o], np.nan, np.nan)
-        T = col["t"] - 273.15; e = np.clip(col["rh"], 0.5, 100) / 100 * 6.112 * np.exp(17.67 * T / (T + 243.5)); L = np.log(e / 6.112); keep = p >= 50
+        T = col["t"] - 273.15; e = np.clip(col["rh"], 0.5, 100) / 100 * 6.112 * np.exp(17.67 * T / (T + 243.5)); L = np.log(e / 6.112); keep = p >= 50; low = self.ground(lat, lon, when)
+        if low is not None and np.isfinite(low[0]): keep &= p <= low[0]                 # models fill in levels that are really underground
         none = np.full(len(p), np.nan); k = 1.943844
         return Sounding(p[keep], T[keep], (243.5 * L / (17.67 - L))[keep], (col.get("u", none) * k)[keep], (col.get("v", none) * k)[keep], col.get("z", none)[keep], f"Forecast at {lat:.1f}, {lon:.1f}", float(lat), float(lon), when)
 

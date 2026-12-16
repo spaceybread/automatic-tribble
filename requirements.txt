@@ -19,3 +19,4 @@ jax
 tensorflow
 metpy
 sgp4
+mcp>=2,<3
