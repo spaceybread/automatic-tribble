@@ -6,6 +6,7 @@ These files in this repository contain material made by others, and stay under t
 |---|---|---|---|
 | `studio/data/catalog.json` | 320 color tables, converted to RGB lists; ADDE server names | McIDAS-V `colortables.xml` and, through it, Unidata IDV. © 2007-2026 SSEC, University of Wisconsin-Madison; © UCAR/Unidata | McIDAS-V: LGPL 3 or later. IDV: LGPL 2.1 |
 | `studio/data/radars.json` | NEXRAD station names and places | Unidata IDV `nexradstns.xml`, cut down to active stations. © UCAR/Unidata | LGPL 2.1 |
+| `studio/data/projections.json` | Named map areas, worked out from projection definitions | McIDAS-V and Unidata IDV `projections.xml` and `stateprojections.xml`, © as above | LGPL, as above |
 | `studio/data/balloons.json` | Balloon station names and places | Iowa Environmental Mesonet, Iowa State University | Station facts, credited here |
 | `studio/data/outlines.npz` | Country and US state outlines | world-atlas and us-atlas by Michael Bostock, from Natural Earth and the US Census Bureau | ISC, see `studio/data/NOTICE.txt` |
 
