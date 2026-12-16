@@ -43,7 +43,7 @@ def _path(path, must=False):
     return p
 
 
-def save_project(path, notes=None):
+def save_project(path, notes=None, _page=True):
     """Saves every map, with its data, and the windows and notebook of the open page, in one file that someone else can open.
 
     Places are kept to within about 5 metres. A radar layer keeps the sweep on show, and a granule the channel on show, not the whole file they came from.
@@ -55,6 +55,7 @@ def save_project(path, notes=None):
     if os.environ.get("STUDIO_KERNEL") and f.exists():
         try: page = json.loads(f.read_text())
         except ValueError: pass
+    if not _page: page = {"cameras": page.get("cameras")}          # only the maps and where they look
     if not panels and not (page.get("notebook") or {}).get("cells"): raise ValueError("There is nothing to save yet")
     data, sizes, places, tmp = {}, {}, {}, p.with_name(f".{p.name}.{os.getpid()}")
     try:

@@ -1,8 +1,9 @@
 """Starts the data engine, McIDAS-V's readers without their interface, and talks to it. Arrays come back as files that numpy maps directly."""
-import atexit, json, os, secrets, shutil, socket, subprocess, threading, time, urllib.request
+import atexit, json, os, platform, secrets, shutil, socket, subprocess, threading, time, urllib.request
 from pathlib import Path
 import numpy as np
 
+platform.processor()          # this starts a program, and Python remembers the answer. Libraries ask for it later, when starting programs may no longer be safe: see spawn()
 ROOT = Path(__file__).resolve().parent.parent
 DIST = Path(os.environ.get("STUDIO_ENGINE", ROOT.parent / "mcidasv" / "dist"))
 RUN = Path(os.environ.get("STUDIO_RUN", ROOT / ".run"))

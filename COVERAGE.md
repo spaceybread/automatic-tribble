@@ -28,6 +28,8 @@ Checked against the user guide, the 1.9 tutorials, the 2018 and 2025 demos and t
 - Partly: balloon stations are North American
 - Yes: drawing tools and fronts, your own or the Weather Prediction Center's
 - Yes: GOES lightning (GLM) flashes and density
+- Yes: single storms found in radar scans, with motion and rotation. For the Moore and El Reno tornadoes of 2013 and Mayfield in 2021 the strongest rotation was found within a few km of the tornado. Speeds of very large storm systems tend to come out low
+- Yes: US warnings now and past, storm reports, the severe storm outlook and the official forecast
 - No: wind profilers
 - Yes: flythrough. `fly()` goes through places, round one, or along a path, and the Project menu records it as a movie
 - Yes: project files that hold maps, data, windows and notebook. Radar layers keep the sweep on show and granules the channel on show, so changing those after opening needs the original file

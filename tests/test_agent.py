@@ -63,9 +63,12 @@ def test_places(monkeypatch):
     for q in ("Moore, Oklahoma", "Moore, OK"): d = call("find_place", name=q)[1]; assert [p["region"] for p in d] == ["Oklahoma"]
     assert len(call("find_place", name="Moore")[1]) == 2
 def test_warnings_are_sorted_and_whole(monkeypatch):
-    from weather import obs; asked = []; w = lambda e, s: {"properties": {"event": e, "severity": s, "urgency": "Immediate", "certainty": "Observed", "areaDesc": "Dane", "instruction": "TAKE COVER NOW", "headline": e, "senderName": "NWS"}, "geometry": None}; monkeypatch.setattr(obs, "_get", lambda u, *a: asked.append(u) or json.dumps({"features": [w("Wind Advisory", "Moderate"), w("Tornado Warning", "Extreme")]}).encode()); d = call("weather_warnings", state="Wisconsin")[1]; assert d["warnings"][0]["event"] == "Tornado Warning" and d["warnings"][0]["advice"] == "TAKE COVER NOW" and "area=WI" in asked[0]; assert call("weather_warnings")[0].is_error and "not a US state" in call("weather_warnings", state="Bavaria")[1]
-    def gone(*a): raise OSError("api.weather.gov answered 404. It may be busy")
-    monkeypatch.setattr(obs, "_get", gone); assert "United States only" in call("weather_warnings", lat=48.8, lon=2.3)[1]
+    from weather import official as O; asked = []; w = lambda e, v: {"properties": {"event": e, "severity": v, "urgency": "Immediate", "certainty": "Observed", "areaDesc": "Dane", "instruction": "TAKE COVER NOW", "headline": e, "senderName": "NWS"}, "geometry": None}; monkeypatch.setattr(O, "_json", lambda u, **q: asked.append(q) or {"features": [w("Wind Advisory", "Moderate"), w("Tornado Warning", "Extreme")]}); d = call("weather_warnings", state="Wisconsin")[1]; assert d["warnings"][0]["event"] == "Tornado Warning" and d["warnings"][0]["advice"] == "TAKE COVER NOW" and asked[0] == {"area": "WI"}; assert call("weather_warnings")[0].is_error and "not a US state" in call("weather_warnings", state="Bavaria")[1]
+    def gone(u, **q): raise OSError("api.weather.gov answered 404. It may be busy")
+    monkeypatch.setattr(O, "_json", gone); assert "United States only" in call("weather_warnings", lat=48.8, lon=2.3)[1]
+def test_patches(): k = A._keep(field()); d = call("find_patches", result_id=k, below=225)[1]; p = d["largest"][0]; assert d["patches"] == 1 and p["lat"] == pytest.approx(38, abs=.1) and p["lon"] == pytest.approx(-95, abs=.1) and p["extreme"]["value"] == pytest.approx(200, abs=1); r = np.sqrt(8 * np.log(2)); assert p["area_km2"] == pytest.approx(np.pi * r ** 2 * 111.2 ** 2 * np.cos(np.radians(38)), rel=.05); assert call("find_patches", result_id=k, below=100)[1]["patches"] == 0 and call("find_patches", result_id=k)[0].is_error
+def test_storms_for_a_place(monkeypatch):
+    from test_storms import scan; v = [scan([(40, 30, 62, 14)], "2020-01-01T00:00:00Z"), scan([(55, 30, 62, 14)], "2020-01-01T00:15:00Z")]; monkeypatch.setattr(W, "radar", lambda *a, **k: v); r, d, pic = call("find_storms", site="KTLX", lat=35.27, lon=-96.0); assert not r.is_error and pic and d["storms"][0]["moving"].startswith("east at") and 25 < d["storms"][0]["for_the_place"]["closest_in_minutes"] < 50 and not W.panels
 def test_one_place_survives_missing_parts(monkeypatch):
     import pandas as pd; down = lambda *a, **k: (_ for _ in ()).throw(OSError("down")); monkeypatch.setattr("weather.obs._get", down)
     for n in ("goes", "radar", "lightning", "ensemble"): monkeypatch.setattr(W, n, down)
@@ -98,6 +101,8 @@ def test_a_map_lands_in_a_running_studio(tmp_path, monkeypatch):
             ws.send((run / "token").read_text()); end = time.time() + 20
             while (q := json.loads(ws.recv(timeout=20)))["type"] != "session" or not q["state"]["panels"]: assert time.time() < end
         assert q["state"]["panels"][0]["layers"][0]["name"] == "Cloud" and q["state"]["panels"][0]["view"]["lat"] == 38
+        # and back again: the agent sees what is on the screen, with its data
+        M.MAPS.clear(); A.RESULTS.clear(); r, d, pic = call("look_at_studio"); assert not r.is_error and len(pic) == 1 and d["maps"][0]["layers"][0]["name"] == "Cloud" and d["maps"][0]["center"]["lat"] == 38; f = A.RESULTS[d["maps"][0]["layers"][0]["result_id"]][0]; assert f.at(38, -95) == pytest.approx(200, abs=1) and d["maps"][0]["map_id"] in M.MAPS and not W.panels
     finally: p.terminate(); p.wait(20)
 
 

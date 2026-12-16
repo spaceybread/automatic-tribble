@@ -8,11 +8,15 @@ BALLOONS = {s["id"]: s for s in json.loads((ROOT / "studio" / "data" / "balloons
 IEM = "https://mesonet.agron.iastate.edu/"
 
 
-def _get(url, timeout=60):
-    try: return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "weather-studio"}), timeout=timeout).read()
-    except (urllib.error.URLError, TimeoutError) as e:
-        if not isinstance(e, urllib.error.HTTPError): raise OSError(f"{urllib.parse.urlsplit(url).netloc} did not answer. It may be busy, so try again in a minute") from None
-        raise OSError(f"{urllib.parse.urlsplit(url).netloc} answered {e.code}. It may be busy, so try again in a minute") from None
+def _get(url, timeout=60, tries=3):
+    host = urllib.parse.urlsplit(url).netloc
+    for i in range(tries):
+        try: return urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "weather-studio"}), timeout=timeout).read()
+        except urllib.error.HTTPError as e:
+            if e.code not in (429, 500, 502, 503, 504) or i == tries - 1: raise OSError(f"{host} answered {e.code}. It may be busy, so try again in a minute") from None
+        except OSError:                                              # dropped or refused connections, and time running out
+            if i == tries - 1: raise OSError(f"{host} did not answer. It may be busy, so try again in a minute") from None
+        _clock.sleep(1 + 2 * i)
 
 
 class Sounding:

@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "exports"
 GUIDE = """Weather and satellite data from Weather Studio: live GOES images, NEXRAD radar (live or any date since the 1990s), weather balloons, airport reports, the GFS forecast and its ensemble, lightning, fronts, satellite passes, and local satellite or model files.
 
-Start with: find_place for a name, weather_here for everything at one place, weather_warnings for safety questions, tropical_storms_now for hurricanes.
+Start with: find_place for a name, weather_here for everything at one place, weather_warnings for safety questions, official_forecast for plain US forecasts, tropical_storms_now for hurricanes, look_at_studio when the user means what is on their screen.
 Places are latitude and longitude in degrees, with west and south negative. Times are UTC, like 2013-05-20 20:17. Leave the time out for the latest.
 Tools that fetch an image return a result_id. Pass it on instead of fetching again: sample_result reads values and areas, calculate does any sum, draw_result redraws, save_result saves the data.
 make_map puts many layers on one map, 3-D and loops included. save_map keeps it as a picture, a GIF or a project. open_in_studio puts it on the user's own screen.

@@ -384,6 +384,24 @@
   "code": "points(43.07, -89.4, text='Madison')\nplot_plume(43.07, -89.4, hours=240, step=24, unit='degC')"
  },
  {
+  "group": "Forecasting",
+  "name": "Moore, minute by minute",
+  "about": "The tornado emergency of 20 May 2013: radar, the warnings in force, what people reported, and where each storm was going.",
+  "code": "scans = radar('KTLX', '2013-05-20 20:17', frames=3)\nstorms = find_storms(scans)\nshow(scans[-1])\nshow_warnings('2013-05-20 20:10')\nshow_reports(storm_reports('2013-05-20 19:30', '2013-05-20 21:30', ['OK']))\nshow_storms(storms)\nlook(35.3, -97.5, zoom=7.4)\nprint(storms[['dBZ', 'top_km', 'speed_kt', 'spin_kt']])"
+ },
+ {
+  "group": "Forecasting",
+  "name": "Where the wind turns",
+  "about": "Rotation in the Kentucky storm of 11 December 2021, minutes before it reached Mayfield.",
+  "code": "scan = radar('KPAH', '2021-12-11 03:25')\nturning = rotation(scan)\nshow(turning, cmap='RdBu_r', range=(-30, 30))\npoints(36.74, -88.64, text='Mayfield')\nlook(36.75, -88.65, zoom=8.6)"
+ },
+ {
+  "group": "Forecasting",
+  "name": "Warnings right now",
+  "about": "Every US warning drawn on a map at this moment, over the infrared.",
+  "code": "show(goes(13), cmap='gray_r', range=(190, 310))\ntry: show_warnings()\nexcept ValueError as nothing: print(nothing)\nlook(38, -96, zoom=3.6)"
+ },
+ {
   "group": "More satellites",
   "name": "Lights at night",
   "about": "City lights and moonlit clouds around Chicago, from the last night pass of NOAA-20.",

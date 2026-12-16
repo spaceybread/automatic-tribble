@@ -62,6 +62,13 @@ runs = ensemble('height', 500, time=72)               # 31 forecasts for three d
 spaghetti(runs, 5520)                                 # one line from each
 show(ensemble('rain', time=48).probability(above=25)) # the chance of 25 mm
 plot_plume(43.07, -89.4)                              # all 31 for one place
+
+storms = find_storms('KTLX', '2013-05-20 20:17')      # each storm's strength, height, direction and rotation
+show_storms(storms)
+show_warnings('2013-05-20 20:10')                     # official US warnings, now or past
+show_reports(storm_reports('2013-05-20 19:30', states=['OK']))
+show_outlook()                                        # today's severe storm risk
+official_forecast(43.07, -89.4)                       # from the National Weather Service
 ```
 
 ## Hurricanes
@@ -149,11 +156,14 @@ Then ask for whole pieces of work:
 - "What's the weather doing in Madison, and how sure is the forecast?"
 - "Make a moving radar map of the Moore tornado of 20 May 2013, with a 3-D slice through the storm."
 - "Show only the rain under clouds colder than 215 K in Hurricane Ian, then put it on my screen."
+- "Which of the storms on my screen is turning most, and is it heading for Norman?"
 - "Any warnings in Kansas right now? Show me the fronts and the wind behind them."
 - "Follow Hurricane Otis from space and compare with the official winds."
 
-There are 36 tools:
-- **Look around**: `find_place`, `weather_here` (warnings, airport report, satellite, radar, lightning and 31 forecasts in one answer), `weather_warnings`, `tropical_storms_now`.
+There are 42 tools:
+- **Look around**: `find_place`, `weather_here` (warnings, airport report, satellite, radar, lightning and 31 forecasts in one answer), `weather_warnings` (now or past), `official_forecast`, `severe_outlook`, `tropical_storms_now`.
+- **See your screen**: `look_at_studio` reads the maps you have open in Studio, data included, so you can say "this map". It never reads your notebook.
+- **Find storms**: `find_storms` lists every storm on a radar with its strength, height, rotation and direction, and when it reaches a place. `storm_reports` says what people on the ground saw. `find_patches` finds areas past a limit in any image.
 - **Get data**: GOES and Himawari images and loops, polar passes, radar scans, loops and slices, lightning, soundings, airport reports, fronts, forecasts, ensembles, hurricane tracks and strength, satellite passes, and files on your computer.
 - **Work with it**: every image gets an id, so the agent can sample it, redraw it, or put it in any formula with `calculate`, even across instruments.
 - **Show it**: `make_map` layers images, contours, wind, fronts, lightning, drawings and 3-D storms. `save_map` writes a picture, a GIF or a project. `open_in_studio` puts the map on your own screen, beside what you have open.

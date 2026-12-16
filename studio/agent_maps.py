@@ -1,5 +1,5 @@
 """More tools for AI agents: places and warnings, everything about one place at once, maps made of many layers, loops, 3-D, and handing work to a person in Studio."""
-import ast, datetime as dt, functools, json, math, os, re, urllib.parse
+import ast, contextlib, datetime as dt, functools, json, math, os, re, urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Annotated, Literal
@@ -66,9 +66,10 @@ def onto(f, g):
 class MapLayer(BaseModel):
     """One thing to put on a map. Set `add`, then only the fields that kind needs."""
     model_config = ConfigDict(extra="forbid")
-    add: Annotated[Literal["result", "contours", "wind", "fronts", "draw", "points", "lightning", "stations", "storm_track", "fires", "radar_3d", "forecast_3d", "air_paths", "slice"], Arg(description="""What to add:
+    add: Annotated[Literal["result", "contours", "wind", "fronts", "draw", "points", "lightning", "stations", "storms", "warnings", "reports", "outlook", "storm_track", "fires", "radar_3d", "forecast_3d", "air_paths", "slice"], Arg(description="""What to add:
 result: an image from result_id, or a loop from results. contours: lines of result_id at `values`, or `count` of them. wind: GFS wind at level (hPa) as barbs, or eastward and northward parts from results.
 fronts: the official analysis at time. draw: your own shape of `kind` through `places`. points: dots at `places` with optional `labels`. lightning: GOES flashes for `minutes` before time. stations: airport reports now.
+storms: cells found on one radar (site, time), with arrows. warnings: official US outlines now, or at time. reports: tornado, hail and wind reports for `hours` after time. outlook: today's severe storm risk.
 storm_track: an official track, storm such as AL092022. fires: VIIRS fires from the last pass over lat, lon.
 radar_3d: a NEXRAD storm (site, time) as mist, or the surface where it reaches `value` dBZ. forecast_3d: the surface where a GFS field has `value` inside lat/lon/radius_km. air_paths: where air from lat, lon at level goes in `hours` (negative for where it came from). slice: a standing vertical slice between two places, through radar (site) or a GFS field.""")]
     result_id: str | None = None
@@ -111,6 +112,11 @@ class View(BaseModel):
 GFS3 = {"temperature": "Temperature_isobaric", "humidity": "Relative_humidity_isobaric", "height": "Geopotential_height_isobaric", "wind_east": "u-component_of_wind_isobaric", "wind_north": "v-component_of_wind_isobaric"}
 
 
+def S_time(t):
+    from weather.nexrad import _when
+    return _when(t)
+
+
 def _need(l, *names):
     gone = [n for n in names if getattr(l, n) is None]
     if gone: raise ToolError(f"A {l.add} layer needs {' and '.join(gone)}")
@@ -148,6 +154,10 @@ def put(l, S):
         p = np.array(l.places, float); x = W.points(p[:, 0], p[:, 1], text=l.labels, color=l.color or "#ffd23f", name=l.text or "Places")
     elif a == "lightning": x = W.show_lightning(time=l.time, minutes=l.minutes, satellite="west" if (l.lon or -90) < -115 else "east")
     elif a == "stations": x = W.show_stations()
+    elif a == "storms": _need(l, "site"); t = W.find_storms(l.site, l.time); x = W.show_storms(t) if len(t) else None; extra = {"storms": len(t)}
+    elif a == "warnings": x = W.show_warnings(l.time); extra = {"not_drawn": f"{x.left_out} more cover whole counties and have no outline. weather_warnings lists them"} if x.left_out else {}
+    elif a == "reports": _need(l, "time"); t = W.storm_reports(l.time, f"{S_time(l.time) + dt.timedelta(hours=min(abs(l.hours), 240)):%Y-%m-%d %H:%M}", lat=l.lat, lon=l.lon, km=l.radius_km); x = W.show_reports(t); extra = {"reports": len(t)}
+    elif a == "outlook": x = W.show_outlook()
     elif a == "storm_track": _need(l, "storm"); x = W.show_track(l.storm); extra = {"storm": x.name}
     elif a == "fires": _need(l, "lat", "lon"); t = W.polar("fires", l.lat, l.lon, l.time); x = W.show_fires(t); extra = {"fires": len(t)}
     elif a == "radar_3d": _need(l, "site"); s = W.radar(l.site, l.time); x = W.isosurface(s, l.value, color=l.color, opacity=l.opacity) if l.value is not None else W.volume_render(s, cmap=l.color_table); extra = {"time": s.time}
@@ -166,6 +176,7 @@ def put(l, S):
         else:
             _need(l, "field", "value", "lat", "lon"); g = S._gfs(); s, n, w, e = _box(l.lat, l.lon, min(l.radius_km, 4000)); b = dict(south=s, north=n, west=w, east=e, time=l.time); v = W.isosurface
             V = np.hypot(*(g.volume(GFS3[k], **b) for k in ("wind_east", "wind_north"))) if l.field == "wind_speed" else g.volume(GFS3[l.field], **b); x = v(V, l.value, color=l.color, opacity=l.opacity, color_by=None if l.color or l.field == "temperature" else g.volume(GFS3["temperature"], **b), cmap=l.color_table); extra = {"valid": V.time}
+    if x is None: return {"added": None, "name": f"No storms were found on {l.site}"}
     if l.opacity < 1: x.opacity = l.opacity
     return {"added": a, "name": x.name, **extra}
 
@@ -179,6 +190,36 @@ def register(S):
         import weather as W
         with tempfile.TemporaryDirectory() as t:
             p = Path(t) / ("m.gif" if gif else "m.png"); v = m["view"]; W.save_picture(p, width, height, panel=m["panel"], tilt=v.tilt if v else None, turn=v.turn if v else None, title=m["title"]); return p.read_bytes()
+
+    @contextlib.contextmanager
+    def empty():
+        """An empty map to draw one picture on, leaving everything else as it was."""
+        from weather.session import Panel, S as state, panels
+        keep, act, p = list(panels), state["active"], Panel(); panels.append(p); state["active"] = p
+        try: yield p
+        finally: panels[:] = keep; state["active"] = act
+
+    def studio(code, wait=90):
+        """Runs one fixed line in the user's running Studio and gives back what it printed."""
+        from websockets.sync.client import connect
+        from weather.engine import RUN
+        port, key = int(os.environ.get("STUDIO_PORT", 8780)), RUN / "token"
+        if not key.exists(): raise ConnectionError("no Studio")
+        try:
+            with connect(f"ws://127.0.0.1:{port}/api/ws", open_timeout=5, max_size=None) as ws:
+                ws.send(key.read_text().strip()); ws.send(json.dumps({"op": "run", "code": code, "ref": 1, "history": False})); mine, bad, said, reply, idle, end = None, None, "", False, False, dt.datetime.now() + dt.timedelta(seconds=wait)
+                while not (reply and idle):
+                    if dt.datetime.now() > end: raise ToolError("Studio is busy with something else. Try again when it has finished")
+                    q = json.loads(ws.recv(timeout=wait))
+                    if q["type"] == "sent" and q["ref"] == 1: mine = q["id"]
+                    elif q["type"] == "kernel" and mine and q["id"] == mine:
+                        if q["kind"] == "error": bad = q["content"]["evalue"]
+                        if q["kind"] == "stream": said += q["content"]["text"]
+                        reply |= q["kind"] == "execute_reply"; idle |= q["kind"] == "status" and q["content"]["execution_state"] == "idle"
+        except TimeoutError: raise ToolError("Studio is busy with something else. Try again when it has finished") from None
+        except OSError: raise ConnectionError("no Studio") from None
+        if bad: raise ToolError(f"Studio could not do that: {bad}")
+        return said
 
     def the_map(k):
         if k not in MAPS: raise ToolError(f"There is no map {k!r}. " + (f"Kept maps: {', '.join(MAPS)}" if MAPS else "Make one with make_map first"))
@@ -194,26 +235,75 @@ def register(S):
         if not x: raise ToolError(f"No place called {name!r} was found")
         return [{"name": q["name"], "region": q.get("admin1"), "country": q.get("country"), "lat": q["latitude"], "lon": q["longitude"], "elevation_m": q.get("elevation"), "people": q.get("population"), "time_zone": q.get("timezone")} for q in x[:6]]
 
-    def alerts(**q):
-        from weather.obs import _get
-        x = json.loads(_get("https://api.weather.gov/alerts/active?" + urllib.parse.urlencode(q), 25)); rank = {"Extreme": 0, "Severe": 1, "Moderate": 2, "Minor": 3}; l = []
-        for f in x.get("features", []):
-            p = f["properties"]; l.append(({"event": p["event"], "severity": p["severity"], "urgency": p["urgency"], "certainty": p["certainty"], "area": (p.get("areaDesc") or "")[:300], "starts": p.get("onset") or p.get("effective"), "ends": p.get("ends") or p.get("expires"), "headline": p.get("headline"), "advice": (p.get("instruction") or "")[:600] or None, "from": p.get("senderName")}, f.get("geometry")))
-        l.sort(key=lambda a: rank.get(a[0]["severity"], 4)); return l
+    @tool()
+    def weather_warnings(lat: Lat | None = None, lon: Lon | None = None, state: Annotated[str | None, Arg(description="US state or its two-letter code, instead of a place. Only for now, not the past")] = None, time: Annotated[str | None, Arg(description="A past UTC time, back to 2008, for the storm and flood warnings in force then. Leave out for now")] = None, event: Annotated[str | None, Arg(description="Only this kind, such as 'Tornado Warning'")] = None, limit: Annotated[int, Arg(ge=1, le=60)] = 20):
+        """Official watches, warnings and advisories in the United States, worst first: in force right now, or at a past time. Check this first in any question about safety or dangerous weather, and pass on what it says unchanged."""
+        from weather import official_warnings
+        S._pair(lat, lon); c = None
+        if lat is None and state is None and time is None and event is None: raise ToolError("Give lat and lon, or a state")
+        if state:
+            c = S.STATES.get(state.strip().lower(), state.strip().upper())
+            if not re.fullmatch(r"[A-Z]{2}", c): raise ToolError(f"{state!r} is not a US state")
+        try: l = official_warnings(time, lat, lon, c, event)
+        except OSError as e: raise ToolError("The National Weather Service covers the United States only. For other countries, send people to their own weather service" if re.search(r"answered 40[04]", str(e)) else str(e)) from None
+        n = {}
+        for a in l: n[a["event"]] = n.get(a["event"], 0) + 1
+        short = lambda a: {k: (v[:600] if k == "advice" else v[:300] if k == "area" else v) for k, v in a.items() if v is not None and k not in ("shape", "text")}
+        return {"at" if time else "checked": f"{S_time(time) if time else dt.datetime.now(UTC):%Y-%m-%d %H:%M} UTC", "in_force": len(l), "by_kind": n, "warnings": [short(a) for a in l[:limit]]}
 
     @tool()
-    def weather_warnings(lat: Lat | None = None, lon: Lon | None = None, state: Annotated[str | None, Arg(description="US state or its two-letter code, instead of a place")] = None, event: Annotated[str | None, Arg(description="Only this kind, such as 'Tornado Warning'")] = None, limit: Annotated[int, Arg(ge=1, le=60)] = 20):
-        """Official watches, warnings and advisories in force right now in the United States, worst first, from the National Weather Service. Check this first in any question about safety or dangerous weather, and pass on what it says unchanged."""
-        S._pair(lat, lon)
-        if (lat is None) == (state is None): raise ToolError("Give either lat and lon, or state")
-        if state: c = S.STATES.get(state.strip().lower(), state.strip().upper())
-        if state and not re.fullmatch(r"[A-Z]{2}", c): raise ToolError(f"{state!r} is not a US state")
-        q = {"area": c} if state else {"point": f"{lat:.4f},{(lon + 180) % 360 - 180:.4f}"}
-        try: l = alerts(**q, **({"event": event} if event else {}))
-        except OSError as e: raise ToolError("The National Weather Service covers the United States only. For other countries, send people to their own weather service" if "400" in str(e) or "404" in str(e) else str(e)) from None
-        n = {}
-        for a, _ in l: n[a["event"]] = n.get(a["event"], 0) + 1
-        return {"checked": f"{dt.datetime.now(UTC):%Y-%m-%d %H:%M} UTC", "in_force": len(l), "by_kind": n, "warnings": [a for a, _ in l[:limit]]}
+    def official_forecast(lat: Lat, lon: Lon, hourly: Annotated[bool, Arg(description="Hour by hour for two days, instead of seven days in words")] = False):
+        """The US National Weather Service's own forecast for a place, written by forecasters. Prefer it over model output for plain 'will it rain' questions in the United States; add ensemble_forecast to show how sure it is."""
+        import weather as W
+        f = W.official_forecast(lat, lon, hourly); return {**f.attrs, "periods": [{k: v for k, v in q.items() if v is not None and v == v} for q in f.head(48).to_dict("records")]}
+
+    @tool()
+    def severe_outlook(day: Annotated[int, Arg(ge=1, le=3, description="1 is today, 2 tomorrow")] = 1, lat: Lat | None = None, lon: Lon | None = None, picture: Pic = True):
+        """The US Storm Prediction Center's risk of severe thunderstorms for today or the next two days: the risk at a place, and a map."""
+        import weather as W
+        S._pair(lat, lon); o = W.severe_outlook(day); d = {"day": day, "from": o[0]["from"] if o else None, "to": o[0]["to"] if o else None, "highest_risk_anywhere": o[-1]["name"] if o else "No thunderstorms expected"}
+        if lat is not None: from weather.official import inside; q = [a for a in o if inside(a["shape"], lat, lon)]; d["risk_here"] = q[-1]["name"] if q else "Below any risk area"
+        if not picture or not o: return d
+        with empty() as p: W.show_outlook(day); W.look_box(23, 51, -126, -66); return d, Image(data=shot({"panel": p, "view": None, "title": f"Severe storm outlook, day {day}"}), format="png")
+
+    @tool()
+    def storm_reports(start: Annotated[str, Arg(description="UTC, such as '2013-05-20 19:00'. Back to 2003")], hours: Annotated[float, Arg(gt=0, le=240)] = 6, lat: Lat | None = None, lon: Lon | None = None, radius_km: Near = 200, state: str | None = None, kind: Literal["tornado", "hail", "wind", "flood", "snow"] | None = None, limit: Annotated[int, Arg(ge=1, le=100)] = 40):
+        """What people on the ground reported to the US National Weather Service: tornadoes, hail size, wind damage, floods and snow depth. This is what really happened, so use it to check what radar and satellite suggest."""
+        import weather as W
+        S._pair(lat, lon); a = S_time(start); c = S.STATES.get(state.strip().lower(), state.strip().upper()) if state else None; t = W.storm_reports(a, a + dt.timedelta(hours=hours), [c] if c else None, kind, lat, lon, radius_km); t = t.sort_values("size", ascending=False, na_position="last") if kind else t
+        return {"reports": len(t), "by_kind": t.kind.value_counts().to_dict(), "showing": [{k: (f"{v:%Y-%m-%d %H:%M} UTC" if k == "time" else round(v, 1) if k == "km" else (v or "")[:300] if k == "remark" else v) for k, v in q.items() if v is not None and v == v} for q in t.head(limit).to_dict("records")]}
+
+    @tool()
+    def find_storms(site: Annotated[str, Arg(description="NEXRAD station such as KTLX. find_station gives the nearest to a place")], time: Time = None, lat: Lat | None = None, lon: Lon | None = None, picture: Pic = True):
+        """Finds the separate storms on one radar, live or past: position, strength, height, which way and how fast each moves, and how strongly the wind turns in it. Give a place to learn which are heading for it and when. A spin of 40 knots or more is a strongly rotating storm, which may or may not hold a tornado: only official warnings say whether people should act."""
+        import weather as W
+        from weather.storms import arrival, way
+        S._pair(lat, lon); vs = W.radar(site, time, 3); t = W.find_storms(vs); l = []
+        for i, q in enumerate(t.itertuples(), 1):
+            e = {"storm": i, "lat": q.lat, "lon": q.lon, "strongest_dBZ": q.dBZ, "top_km": _r(q.top_km) if q.top_km is not None else None, "core_km2": q.area_km2}
+            if q.speed_kt is not None and q.speed_kt == q.speed_kt: e["moving"] = f"{way(q.toward)} at {q.speed_kt:.0f} kt" if q.toward is not None and q.toward == q.toward else "hardly at all"
+            if q.spin_kt is not None and q.spin_kt == q.spin_kt: e["rotation"] = {"spin_kt": _r(q.spin_kt), "lat": _r(q.turn_lat), "lon": _r(q.turn_lon), "way": "counterclockwise" if q.turning > 0 else "clockwise"}
+            if lat is not None:
+                k = arrival(q, lat, lon); e["for_the_place"] = {"closest_in_minutes": k[0], "passing_km_away": k[1]} if k and k[0] <= 240 else "Not heading there"
+            l.append(e)
+        d = {"radar": t.attrs["site"], "time": t.attrs["time"], "motion_from_minutes": t.attrs["minutes"], "storms": l}
+        if not l: d["note"] = "No storm cores of 45 dBZ or more. There may still be lighter rain"
+        if not picture or not l: return d
+        with empty() as p: W.show(vs[-1]); W.show_storms(t); lo = [x for x in (t.lon.min(), t.lon.max(), lon) if x is not None]; la = [x for x in (t.lat.min(), t.lat.max(), lat) if x is not None]; W.look_box(min(la) - .4, max(la) + .4, min(lo) - .5, max(lo) + .5); return d, Image(data=shot({"panel": p, "view": None, "title": f"Storms seen by {t.attrs['site']}"}), format="png")
+
+    @tool(LOCAL)
+    def find_patches(result_id: str, above: float | None = None, below: float | None = None, smallest_km2: Annotated[float, Arg(ge=0)] = 100, limit: Annotated[int, Arg(ge=1, le=50)] = 10):
+        """Finds separate areas in any result that pass a limit, largest first: each one's middle, size and extreme value. For cold cloud tops, heavy rain, strong wind, high chances, or the output of calculate."""
+        from scipy.ndimage import label
+        if above is None and below is None: raise ToolError("Give above, below or both")
+        f, _ = S._result(result_id); v = f.values
+        with np.errstate(invalid="ignore"): m = np.isfinite(v) & np.isfinite(f.lat) & (v > above if above is not None else True) & (v < below if below is not None else True)
+        la, lo = f.lat.astype("f8"), np.degrees(np.unwrap(np.radians(np.nan_to_num(f.lon.astype("f8"))), axis=1)); area = np.abs(np.gradient(la, axis=0) * np.gradient(lo, axis=1) - np.gradient(la, axis=1) * np.gradient(lo, axis=0)) * 111.195 ** 2 * np.cos(np.radians(la)); ids, n = label(m, np.ones((3, 3)))
+        if not n: return {"name": f.name, "time": f.time, "patches": 0}
+        w = np.where(m, np.nan_to_num(area), 0); size = np.bincount(ids.ravel(), w.ravel(), n + 1); size[0] = 0; o = [i for i in np.argsort(-size) if size[i] >= smallest_km2 and i]; out = []
+        for i in o[:limit]:
+            k = ids == i; q = np.where(k, v, np.nan); p = np.unravel_index(np.nanargmin(q) if above is None else np.nanargmax(q), q.shape); s = w[k].sum(); out.append({"lat": _r((la[k] * w[k]).sum() / s), "lon": _r(((lo[k] * w[k]).sum() / s + 180) % 360 - 180), "area_km2": _r(s, 3), "extreme": {"value": _r(v[p]), "lat": _r(la[p]), "lon": _r((lo[p] + 180) % 360 - 180)}, "average": _r(np.nanmean(q))})
+        return {"name": f.name, "time": f.time, "unit": f.unit, "patches": len(o), "total_area_km2": _r(size[o].sum(), 3), "largest": out}
 
     @tool()
     def tropical_storms_now():
@@ -228,7 +318,7 @@ def register(S):
         import weather as W
         from pyproj import Geod
         G = Geod(ellps="WGS84"); lo = (lon + 180) % 360 - 180; way = lambda a: ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"][int(((a % 360) + 22.5) // 45) % 8]
-        def warn(): return [{k: a[k] for k in ("event", "severity", "headline", "ends")} for a, _ in alerts(point=f"{lat:.4f},{lo:.4f}")]
+        def warn(): return [{k: a[k] for k in ("event", "severity", "headline", "ends")} for a in W.official_warnings(lat=lat, lon=lo)]
         def report():
             t = W.stations(); a, _, d = G.inv(np.full(len(t), lo), np.full(len(t), lat), t.lon.to_numpy(), t.lat.to_numpy()); d = np.where(np.isfinite(d) & t.temperature.notna(), d, np.inf); i = int(np.argmin(d)); r = t.iloc[i]
             if d[i] > 300e3: return "No airport reports within 300 km"
@@ -376,24 +466,37 @@ def register(S):
     @tool(SAVES)
     def open_in_studio(map_id: str):
         """Puts a map from make_map on the user's screen, as a new map in their running Weather Studio, where they can zoom, play and change it. What they already have open stays. Use it when the user wants to see or work with a map themselves."""
-        from websockets.sync.client import connect
-        from weather.engine import RUN
-        m = the_map(map_id); port, key = int(os.environ.get("STUDIO_PORT", 8780)), RUN / "token"; down = "Weather Studio is not running. Ask the user to start it with ./studio.sh, or save the map with save_map and a name ending in .weather"
-        if not key.exists(): raise ToolError(down)
-        p = free(f"from_agent_{map_id}.weather", (".weather",)); project(m, p)
-        try:
-            with connect(f"ws://127.0.0.1:{port}/api/ws", open_timeout=5, max_size=None) as ws:
-                ws.send(key.read_text().strip()); ws.send(json.dumps({"op": "run", "code": f"open_project({str(p)!r}, add=True)", "ref": 1, "history": False})); mine = None; bad = None; end = dt.datetime.now() + dt.timedelta(seconds=90)
-                while dt.datetime.now() < end:
-                    q = json.loads(ws.recv(timeout=90))
-                    if q["type"] == "sent" and q["ref"] == 1: mine = q["id"]
-                    elif q["type"] == "kernel" and q["id"] == mine and mine:
-                        if q["kind"] == "error": bad = q["content"]["evalue"]
-                        if q["kind"] == "execute_reply": break
-                else: raise ToolError("Studio is busy and did not open the map. It is saved at " + str(p))
-        except (OSError, TimeoutError): raise ToolError(down + f". This one is already saved at {p}") from None
-        if bad: raise ToolError(f"Studio could not open it: {bad}")
+        m = the_map(map_id); p = free(f"from_agent_{map_id}.weather", (".weather",)); project(m, p)
+        try: studio(f"open_project({str(p)!r}, add=True)")
+        except ConnectionError: raise ToolError(f"Weather Studio is not running. Ask the user to start it with ./studio.sh. The map is already saved at {p}, which Studio can open") from None
         return {"opened": True, "project": str(p), "note": "It is a new map in the user's Studio. They can save it or close it"}
+
+    @tool(LOCAL)
+    def look_at_studio(picture: Pic = True):
+        """Sees what the user has on the maps in their running Weather Studio: every layer, with its data as a result_id, and each map as a map_id. Use it when they say 'this map', 'what I have open' or 'what am I looking at'. It reads maps only, never their notebook, and changes nothing."""
+        import tempfile
+        import weather as W
+        from weather.session import S as state, panels
+        with tempfile.TemporaryDirectory(prefix="studio-look") as t:
+            p = Path(t) / "now.weather"
+            try: n = studio(f"print('maps', len(panels)); panels and save_project({str(p)!r}, _page=False)")
+            except ConnectionError: raise ToolError("Weather Studio is not running, so there is nothing to look at. The user can start it with ./studio.sh") from None
+            if not p.exists(): return {"maps": [], "note": "Studio is running, with no maps open"}
+            keep, act = list(panels), state["active"]
+            try: W.open_project(p, add=True); new = [q for q in panels if q not in keep]; on = state["active"]
+            finally: panels[:] = keep; state["active"] = act
+        out, pics = [], []
+        for q in new:
+            v = q.view or {}; w = View(lat=float(np.clip(v["lat"], -85, 85)), lon=float((v["lon"] + 180) % 360 - 180), radius_km=float(np.clip(1000 * 360 * 111.2 * max(.1, math.cos(math.radians(v["lat"]))) / (1024 * 2 ** v["zoom"]), 3, 8000)), tilt=min(80.0, v.get("tilt") or 0) or None, turn=v.get("turn")) if "zoom" in v else None
+            COUNT[0] += 1; k = f"m{COUNT[0]}"; MAPS[k] = {"panel": q, "view": w, "title": None}; ls = []
+            for l in q.layers:
+                e = {"name": l.name, "kind": l._s["kind"], "showing": l._s["visible"], "unit": l._s.get("unit")}
+                if l.fields and l._s["kind"] == "image": ids = [S._keep(f, **({"hide": l._s["hide"]} if l._s.get("hide") is not None else {})) for f in l.fields]; e.update(**({"result_id": ids[0]} if len(ids) == 1 else {"results": ids}), time=l.fields[-1].time, color_table=l._s.get("cmap"), range=l._s.get("range"))
+                ls.append(e)
+            out.append({"map_id": k, "active": q is on, "center": {"lat": _r(w.lat), "lon": _r(w.lon), "radius_km": _r(w.radius_km, 3)} if w else None, "layers": ls})
+            if picture and q.layers and (q is on or len(new) == 1): pics.append(Image(data=shot(MAPS[k]), format="png"))
+        while len(MAPS) > 12: MAPS.pop(next(iter(MAPS)))
+        return ({"maps": out}, *pics)
 
     # ---------- things to read, and ready-made requests
     app = S.app
@@ -413,11 +516,11 @@ def register(S):
 
     @app.prompt(title="Weather briefing", description="What is happening at a place, how sure the forecast is, and what to watch")
     def weather_briefing(place: str) -> str:
-        return f"Give me a weather briefing for {place}. Find the place, then use weather_here. If anything is going on (warnings, rain, lightning, tall clouds), look closer with radar_loop or satellite_loop and make one map with make_map that shows it, with official fronts if it is in North America. Say what is measured, what is forecast and how sure the 31 forecasts are. Give times in UTC and local time. Put official warnings first and word for word."
+        return f"Give me a weather briefing for {place}. Find the place, then use weather_here, and official_forecast and severe_outlook if it is in the United States. If anything is going on (warnings, rain, lightning, tall clouds), look closer with find_storms, radar_loop or satellite_loop and make one map with make_map that shows it, with official fronts if it is in North America. Say what is measured, what is forecast and how sure the 31 forecasts are. Give times in UTC and local time. Put official warnings first and word for word."
 
     @app.prompt(title="Look back at a storm", description="A case study of past weather, with maps and numbers")
     def storm_case_study(event: str, when: str = "") -> str:
-        return f"Make a short case study of {event}{', ' + when if when else ''}. Work out the place and the time in UTC. Use radar (reflectivity and unfolded velocity), a vertical slice or a 3-D view of the strongest storm, satellite images before and after, lightning if it was after 2018, the nearest balloon sounding before it, and the fronts of the day. Make two or three maps with make_map. Explain what the numbers show, and what they cannot show."
+        return f"Make a short case study of {event}{', ' + when if when else ''}. Work out the place and the time in UTC. Use radar (reflectivity and unfolded velocity), a vertical slice or a 3-D view of the strongest storm, satellite images before and after, lightning if it was after 2018, the nearest balloon sounding before it, the fronts of the day, the warnings in force then, and the storm reports from people on the ground. Make two or three maps with make_map. Explain what the numbers show, and what they cannot show."
 
     @app.prompt(title="Hurricane report", description="Track, strength and structure of one hurricane")
     def hurricane_report(storm: str) -> str:
