@@ -1,0 +1,14 @@
+.venv/
+node_modules/
+build/
+.run/
+studio/static/
+__pycache__/
+*.pyc
+.DS_Store
+*.egg-info/
+notebooks/
+mcv.userpath_IS_UNDEFINED/
+
+# Logs written by McIDAS-V classes when no userpath is set
+mcv.userpath_IS_UNDEFINED/
