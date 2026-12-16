@@ -109,6 +109,15 @@ def plot_hovmoller(grid, variable, lat, level=None, west=-180, east=180, hours=1
 
 
 # ---------- stations and orbits
+def symbol(code):
+    """The standard weather symbol for a report code such as -RA or TSRA, as a character of the symbol font."""
+    from metpy.plots.wx_symbols import current_weather, wx_code_map
+    c = str(code or "").strip()
+    if not c or c == "nan": return None
+    n = next((wx_code_map[q] for q in (c, *c.split(), *(x.lstrip("+-") for x in c.split())) if wx_code_map.get(q)), 0)
+    if n: n = n - 1000 if n >= 1000 else n; n = n % 100; g = current_weather(n) if n > 3 else ""; return g if g and g.strip() and g != "\0" else None
+
+
 def show_stations(table=None, units="F", name="Surface stations", new=False):
     """Station plots on the map: temperature, dewpoint, pressure, cloud cover, weather and wind. Zoom in to see more of them."""
     if units not in ("F", "C"): raise ValueError('units can be "F" or "C"')
@@ -118,7 +127,7 @@ def show_stations(table=None, units="F", name="Surface stations", new=False):
     deg = lambda x: None if not np.isfinite(x) else int(round(x * 1.8 + 32 if units == "F" else x)); num = lambda x: None if not np.isfinite(x) else float(x)
     # fuller reports first, so they win when stations would overlap
     d = d.assign(_k=d[["temperature", "dewpoint", "pressure", "speed"]].notna().sum(axis=1)).sort_values(["_k", "id"], ascending=[False, True])
-    rows = [{"p": [round(float(r.lon), 4), round(float(r.lat), 4)], "i": r.id, "t": deg(r.temperature), "d": deg(r.dewpoint), "m": None if not np.isfinite(r.pressure) else f"{int(round(r.pressure * 10)) % 1000:03d}", "s": int(r.sky), "w": [num(r.direction), num(r.speed)], "x": getattr(r, "weather", ""), "r": getattr(r, "report", "")} for r in d.itertuples()]
+    rows = [{"p": [round(float(r.lon), 4), round(float(r.lat), 4)], "i": r.id, "t": deg(r.temperature), "d": deg(r.dewpoint), "m": None if not np.isfinite(r.pressure) else f"{int(round(r.pressure * 10)) % 1000:03d}", "s": int(r.sky), "w": [num(r.direction), num(r.speed)], "x": getattr(r, "weather", ""), "g": symbol(getattr(r, "weather", "")), "r": getattr(r, "report", "")} for r in d.itertuples()]
     time = d.time.max().strftime("%Y-%m-%dT%H:%M:%SZ") if "time" in d else None
     return _add({"kind": "stations", "name": name, "unit": units, "bounds": _bounds(d.lat, d.lon), "frames": [{"time": time, "points": _blob(np.frombuffer(json.dumps(rows).encode(), "u1"))}]}, None, new, name)
 

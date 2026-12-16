@@ -10,7 +10,7 @@ BUCKET = "https://unidata-nexrad-level2.s3.amazonaws.com/"
 SITES = {s["id"]: s for s in json.loads((ROOT / "studio" / "data" / "radars.json").read_text())}
 # name: (code in the file, title, unit, color table, range, hide values below)
 PRODUCTS = {"reflectivity": ("REF", "Reflectivity", "dBZ", "Base Reflectivity", (-32, 94.5), 5), "velocity": ("VEL", "Radial velocity", "m/s", "RdYlGn_r", (-35, 35), None), "width": ("SW", "Spectrum width", "m/s", "viridis", (0, 12), None),
-            "zdr": ("ZDR", "Differential reflectivity", "dB", "turbo", (-2, 6), None), "correlation": ("RHO", "Correlation coefficient", None, "turbo", (0.5, 1.05), None), "phase": ("PHI", "Differential phase", "deg", "viridis", (0, 180), None)}
+            "zdr": ("ZDR", "Differential reflectivity", "dB", "turbo", (-2, 6), None), "correlation": ("RHO", "Correlation coefficient", None, "turbo", (0.5, 1.05), None), "phase": ("PHI", "Differential phase", "deg", "viridis", (0, 180), None), "unfolded": ("VEL", "Unfolded velocity", "m/s", "RdYlGn_r", (-60, 60), None)}
 EARTH = 6371.0 * 4 / 3          # km. Standard refraction bends the beam as if the earth were a third larger
 BEAM = 0.95                     # degrees, the width of a NEXRAD beam
 
@@ -66,26 +66,34 @@ class RadarVolume:
         elif s: self.lat, self.lon, self.alt = s["lat"], s["lon"], s["alt"] / 1000
         else: raise ValueError(f"The location of radar {self.site or 'unknown'} is not in the file or the station list")
         self._sweeps, self._made, self._navs = sweeps, {}, {}
-        self.products = [k for k, v in PRODUCTS.items() if any(self._moment(x[0], v[0]) is not None and len(x) > 2 for x in sweeps)]
+        self.products = [k for k, v in PRODUCTS.items() if any(self._moment(x[0], v[0]) is not None and len(x) > 2 and (k != "unfolded" or self._limit(x[0])) for x in sweeps)]
         if not self.products: raise ValueError("No radar products were found in this file")
 
     @staticmethod
     def _moment(ray, code):
         m = next((x for x in ray if isinstance(x, dict)), {}); return m.get(code.encode(), m.get(code))      # files before 2008 decode with plain text names
 
+    @staticmethod
+    def _limit(ray):
+        """The fastest speed (m/s) this ray could measure without folding, or None when the file does not say."""
+        v = next((float(x.nyq_vel) for x in ray if hasattr(x, "nyq_vel")), 0.0); return v if 4 < v < 100 else None
+
     def _cuts(self, k):
         """The sweeps of a product, lowest first. Decoded the first time they are needed."""
         if k in self._made: return self._made[k]
+        if k == "unfolded":
+            self._made[k] = [_Sweep(c.el, c.time, c.raw_az, c.width, c.first, c.step, unfold(c.data, c.limit, c.width * len(c.data) > 300)) for c in self._cuts("velocity") if c.limit is not None]; return self._made[k]
         cuts = []
         for sw in self._sweeps:
-            rays = [(r[0], m) for r in sw for m in [self._moment(r, PRODUCTS[k][0])] if m is not None]
+            rays = [(r[0], m, self._limit(r)) for r in sw for m in [self._moment(r, PRODUCTS[k][0])] if m is not None]
             if len(rays) < 3: continue
-            az = np.array([r.az_angle for r, _ in rays], float) % 360; turn = np.abs((np.diff(az) + 180) % 360 - 180)
+            az = np.array([r.az_angle for r, *_ in rays], float) % 360; turn = np.abs((np.diff(az) + 180) % 360 - 180)
             width = 0.5 if np.median(turn) < 0.75 else 1.0; keep = np.r_[0, np.cumsum(turn)] < 360 - 0.3 * width     # older scans run past a full turn
-            rays = [r for r, ok in zip(rays, keep) if ok]; h = rays[0][1][0]; n = max(len(v) for _, (_, v) in rays); d = np.full((len(rays), n), np.nan, "f4")
-            for i, (_, (_, v)) in enumerate(rays): d[i, :len(v)] = np.ma.filled(np.ma.asarray(v, "f4"), np.nan)
+            rays = [r for r, ok in zip(rays, keep) if ok]; h = rays[0][1][0]; n = max(len(v) for _, (_, v), _ in rays); d = np.full((len(rays), n), np.nan, "f4")
+            for i, (_, (_, v), _) in enumerate(rays): d[i, :len(v)] = np.ma.filled(np.ma.asarray(v, "f4"), np.nan)
             first, step = float(h.first_gate), float(h.gate_width); skip = max(0, int(np.ceil(-first / step)))                  # gates behind the antenna
-            cuts.append(_Sweep(float(np.median([r.el_angle for r, _ in rays])), self.time, az[keep], width, first + skip * step, step, d[:, skip:]))
+            cuts.append(_Sweep(float(np.median([r.el_angle for r, *_ in rays])), self.time, az[keep], width, first + skip * step, step, d[:, skip:]))
+            l = [x for *_, x in rays]; cuts[-1].raw_az = az[keep]; cuts[-1].limit = np.array([x or np.median([y for y in l if y]) for x in l], float) if any(l) else None
         cuts.sort(key=lambda c: c.el); out = []
         for c in cuts:                                                          # low tilts are scanned twice, once for reach and once for wind: keep the one that reaches further
             if out and c.el - out[-1].el < 0.2:
@@ -168,6 +176,51 @@ class RadarVolume:
         z = np.linspace(0, top, levels); V, H = self._columns(p, az, s); return np.linspace(0, d / 1000, n), z, _between(V, H, s, z)
 
     def __repr__(self): return f"<RadarVolume {self.site} {self.place}, {self.time}, {len(self._cuts(self.products[0]))} tilts, {', '.join(self.products)}>"
+
+
+def unfold(v, limit, around=True):
+    """Radial velocity with the folds taken out.
+
+    A radar cannot tell speeds apart that differ by twice its limit, so fast wind away shows as wind toward. Here the sweep is cut
+    into patches of similar speed, and patches that touch are shifted by whole folds until their shared edges agree, longest edge first.
+    v has one row per ray; limit is in m/s, one number or one per ray. around joins the last ray to the first.
+    """
+    from scipy.ndimage import label
+    ok = np.isfinite(v); lim = np.broadcast_to(np.asarray(limit, float).reshape(-1, 1) if np.ndim(limit) else float(limit), v.shape); two = 2 * lim
+    if not ok.any(): return v
+    n, ids = 0, np.zeros(v.shape, np.int64); bins = np.clip(((np.where(ok, v, 0) + lim) / two * 3).astype(int), 0, 2)
+    for b in range(3): q, m = label(ok & (bins == b)); ids[q > 0] = q[q > 0] + n; n += m
+    # every pair of neighbours that belong to different patches, with how many folds lie between them. Small gaps along a ray are stepped over
+    A, B, F = [], [], []
+    def pairs(i, j):
+        a, b = ids[i], ids[j]; m = (a > 0) & (b > 0) & (a != b); d = (v[j][m] - v[i][m]) / two[i][m]; A.append(a[m]); B.append(b[m]); F.append(d)
+    pairs(np.s_[:, :-1], np.s_[:, 1:]); pairs(np.s_[:-1], np.s_[1:])
+    if around: pairs(np.s_[-1:], np.s_[:1])
+    for g in (2, 3, 5, 8): empty = ~np.any([ok[:, k:k - g or None] for k in range(1, g)], 0); m = ok[:, :-g] & ok[:, g:] & empty; r, c = np.where(m); pairs((r, c), (r, c + g))
+    for g in (2, 3): empty = ~np.any([ok[k:k - g or None] for k in range(1, g)], 0); m = ok[:-g] & ok[g:] & empty; r, c = np.where(m); pairs((r, c), (r + g, c))
+    a, b, f = np.concatenate(A), np.concatenate(B), np.concatenate(F); fold = np.zeros(n + 1, np.int64); size = np.bincount(ids.ravel(), minlength=n + 1); size[0] = 0
+    if len(a):
+        import heapq
+        back = a > b; a, b, f = np.where(back, b, a), np.where(back, a, b), np.where(back, -f, f); key = a * (n + 1) + b; u, inv = np.unique(key, return_inverse=True); cnt, tot = np.bincount(inv), np.bincount(inv, f)
+        # links[p][q] = [pairs of neighbours, total of (q - p) in folds]
+        links = [dict() for _ in range(n + 1)]
+        for k, c, t in zip(u.tolist(), cnt.tolist(), tot.tolist()): p, q = divmod(k, n + 1); links[p][q] = [c, t]; links[q][p] = [c, -t]
+        heap = [(-c, p, q) for p in range(1, n + 1) for q, (c, _) in links[p].items() if p < q]; heapq.heapify(heap); member = [[i] for i in range(n + 1)]; alive = np.ones(n + 1, bool); weight = size.copy()
+        while heap:
+            c, p, q = heapq.heappop(heap)
+            if not (alive[p] and alive[q]) or q not in links[p] or links[p][q][0] != -c: continue
+            if weight[p] < weight[q]: p, q = q, p
+            w, t = links[p].pop(q); links[q].pop(p); k = -int(np.round(t / w))                       # q moves k folds to meet p
+            if k: fold[member[q]] += k
+            for r, (w2, t2) in links[q].items():
+                # what q held with r, seen from p: r - q' = (r - q) - k
+                links[r].pop(q); e = links[p].get(r); w1, t1 = e if e else (0, 0.0); w3, t3 = w1 + w2, t1 + t2 - k * w2; links[p][r] = [w3, t3]; links[r][p] = [w3, -t3]; heapq.heappush(heap, (-w3, min(p, r), max(p, r)))
+            member[p] += member[q]; weight[p] += weight[q]; alive[q] = False; links[q] = {}
+        # each separate group as a whole sits where its folds are fewest
+        for p in range(1, n + 1):
+            if alive[p]: m = np.array(member[p]); fold[m] -= int(np.round(np.average(fold[m], weights=size[m])))
+    out = v + fold[ids] * two; wild = (size[ids] <= 6) & (np.abs(out) > 75) & (np.abs(fold[ids]) > 1)      # a speck of noise says nothing about such winds
+    return np.where(ok, np.where(wild, v, out), np.nan).astype("f4")
 
 
 def _between(V, H, s, z):

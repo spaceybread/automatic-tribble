@@ -210,6 +210,30 @@ class Layer:
     def color(self, c):
         from .solid import _hex
         self._set("color", None if c is None else _hex(c))
+    @property
+    def shapes(self):
+        """For drawings: every shape, as dicts. The k is its kind and c its (lon, lat) points."""
+        if self._s["kind"] != "drawing": raise ValueError("This layer is not a drawing")
+        return json.loads((BLOBS / self._s["frames"][-1]["shapes"]).read_bytes())
+    def _shapes(self, l):
+        from .drawing import _store
+        self._s["frames"] = [*self._s["frames"][:-1], {**self._s["frames"][-1], "shapes": _store(l)}]
+    def _pick(self, i):
+        l = self.shapes
+        if not 0 <= i < len(l): raise IndexError(f"This drawing has {len(l)} shapes, counted from 0")
+        return l, l[i]
+    def flip(self, i):
+        """For drawings: points the teeth of a front the other way."""
+        l, s = self._pick(i); s["c"].reverse(); s["xy"].reverse(); self._shapes(l); _publish()
+    def move(self, i, points):
+        """For drawings: gives a shape new (lat, lon) points."""
+        from .drawing import _shape
+        l, s = self._pick(i); l[i] = _shape(s["k"], points, s["t"], s["color"], s["w"], s["s"]); self._shapes(l); _publish()
+    def erase(self, i):
+        """For drawings: takes out one shape."""
+        l, _ = self._pick(i); del l[i]
+        if l: self._shapes(l); _publish()
+        else: self.remove()
     def save(self, path):
         """Writes this layer to a file: .kmz for Google Earth (loops keep their times), or .nc for the data itself."""
         from .export import save
@@ -394,8 +418,15 @@ def _line_up(*fs):
 
 
 def contour(field, levels=10, color=None, cmap=None, width=1.4, name=None, labels=True, new=False):
-    """Contour lines. levels is a count, or a list of values."""
+    """Contour lines. levels is a count, or a list of values. A list of Fields makes a loop."""
     import contourpy
+    if isinstance(field, (list, tuple)):
+        if not field: raise ValueError("contour() needs a Field, or a list of them")
+        if not np.iterable(levels): from matplotlib.ticker import MaxNLocator; levels = MaxNLocator(int(levels)).tick_values(*np.nanpercentile(np.concatenate([f.values[::4, ::4].ravel() for f in field]), [1, 99]))
+        S["hold"] += 1
+        try: ls = [contour(f, levels, color, cmap, width, name, labels, new and not i) for i, f in enumerate(field)]; l = ls[0]; l._s["frames"] = [x._s["frames"][0] for x in ls]; l.fields = list(field); p = l.panel; p.layers = [x for x in p.layers if x not in ls[1:]]
+        finally: S["hold"] -= 1
+        _publish(); return l
     f = field; k = max(1, int(np.ceil(max(f.shape) / 700))); v = f.values[::k, ::k]
     lv = np.asarray(levels, float) if np.iterable(levels) else None
     if lv is None:
@@ -461,7 +492,13 @@ def line(lat, lon, color="#ffd23f", width=2.5, name="Line", new=False):
 
 
 def wind(u, v, style="flow", name="Wind", color=None, new=False):
-    """Wind from eastward and northward parts. style is "flow" (moving particles) or "barbs"."""
+    """Wind from eastward and northward parts. style is "flow" (moving particles) or "barbs". Two lists of the same length make a loop."""
+    if isinstance(u, (list, tuple)):
+        if not (isinstance(v, (list, tuple)) and len(u) == len(v) > 0): raise ValueError("u and v need the same number of times")
+        S["hold"] += 1
+        try: ls = [wind(a, b, style, name, color, new and not i) for i, (a, b) in enumerate(zip(u, v))]; l = ls[0]; l._s["frames"] = [x._s["frames"][0] for x in ls]; p = l.panel; p.layers = [x for x in p.layers if x not in ls[1:]]
+        finally: S["hold"] -= 1
+        _publish(); return l
     if u.shape != v.shape: raise ValueError("u and v need the same size")
     if style not in ("flow", "barbs"): raise ValueError('style can be "flow" or "barbs"')
     la, lo = u.lat, u.lon

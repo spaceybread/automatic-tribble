@@ -1,3 +1,4 @@
+eccodes
 h5py
 httpx
 ipykernel

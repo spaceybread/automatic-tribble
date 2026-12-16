@@ -9,6 +9,7 @@ These files in this repository contain material made by others, and stay under t
 | `studio/data/projections.json` | Named map areas, worked out from projection definitions | McIDAS-V and Unidata IDV `projections.xml` and `stateprojections.xml`, © as above | LGPL, as above |
 | `studio/data/balloons.json` | Balloon station names and places | Iowa Environmental Mesonet, Iowa State University | Station facts, credited here |
 | `studio/data/outlines.npz` | Country and US state outlines | world-atlas and us-atlas by Michael Bostock, from Natural Earth and the US Census Bureau | ISC, see `studio/data/NOTICE.txt` |
+| `web/src/wx_symbols.ttf` | Weather symbol font | MetPy, modified from World Weather Symbols by the OGC Meteorology and Oceanography Domain Working Group | CC BY 4.0 |
 
 License texts are in `licenses/`. LGPL 3 builds on GPL 3, so both are there.
 
@@ -16,4 +17,4 @@ License texts are in `licenses/`. LGPL 3 builds on GPL 3, so both are there.
 - **McIDAS-V, IDV, VisAD, HYDRA2 and netCDF-Java**: Studio starts your own McIDAS-V build and calls its readers. None of their code is copied into this repository.
 - **Python and JavaScript packages**: installed by `setup.sh` from PyPI and npm under their own licenses.
 - **Map backgrounds**: OpenFreeMap and OpenMapTiles, with data © OpenStreetMap contributors.
-- **Live data**: Unidata (GOES, GFS, NEXRAD archive), NOAA Aviation Weather Center, Iowa Environmental Mesonet and CelesTrak.
+- **Live data**: Unidata (GOES, GFS, NEXRAD archive), NOAA's open data archives (GOES images and lightning, GEFS), NOAA Aviation Weather Center, Iowa Environmental Mesonet and CelesTrak.

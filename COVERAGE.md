@@ -18,15 +18,18 @@ Checked against the user guide, the 1.9 tutorials, the 2018 and 2025 demos and t
 - Yes: GFS fields, contours, wind as particles or barbs
 - Yes: vertical cross sections with a second field as contours, time-height, Hovmöller, model soundings at any point
 - Yes: 3-D isosurfaces (one color, or colored by a second field), volume rendering, 3-D trajectories forward and backward, and flights over them
-- No: ensembles
+- Yes: ensembles, from the 31 runs of NOAA's GEFS: mean, spread, chances, percentiles, spaghetti maps and plumes. Checked against NOAA's own mean and spread
 - Yes: NEXRAD Level II radar, live and archived: sweeps, every tilt and product, loops, composite, CAPPI, vertical slices
-- Partly: radar RHI is a slice drawn outward from the radar. Scans also show as 3-D volumes and isosurfaces. Velocity is shown as measured, without unfolding speeds past the radar's limit
+- Partly: radar RHI is a slice drawn outward from the radar. Scans also show as 3-D volumes and isosurfaces. Velocity is shown as measured, or unfolded. Unfolding agreed with Py-ART on at least 98.9% of points in six scans
 - Yes: balloon soundings, live and past, on a Skew-T with hodograph, parcel and storm numbers (by MetPy); surface station plots, live worldwide and past by US state
-- Partly: station plots show weather as METAR codes, not symbols. Stations are North American for balloons
+- Yes: station plots with the standard weather symbols
+- Partly: balloon stations are North American
+- Yes: drawing tools and fronts, your own or the Weather Prediction Center's
+- Yes: GOES lightning (GLM) flashes and density
 - No: wind profilers
 - Yes: flythrough. `fly()` goes through places, round one, or along a path, and the Project menu records it as a movie
 - Yes: project files that hold maps, data, windows and notebook. Radar layers keep the sweep on show and granules the channel on show, so changing those after opening needs the original file
-- No: fronts and drawing tools, CALIPSO and CloudSat curtains, GLM
+- No: CALIPSO and CloudSat curtains
 - No: ADT
 
 ## HYDRA2

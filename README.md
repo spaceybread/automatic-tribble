@@ -52,6 +52,18 @@ Every map, tool and chart is a window. Drag a tab to dock it on any side, or hol
 
 A `Field` is a numpy-like array that knows its latitude, longitude, unit and time.
 
+## For forecasters
+```python
+show(radar('KTBW', '2022-09-28 18:00')['unfolded'])   # wind speeds past the radar's limit put right
+show_lightning(minutes=30, frames=6)                  # GOES lightning, live or back to 2018
+fronts()                                              # the official analysis, live or past
+draw('cold', [(42, -100), (38, -101), (34, -104)])    # or draw your own, in the Draw window or here
+runs = ensemble('height', 500, time=72)               # 31 forecasts for three days from now
+spaghetti(runs, 5520)                                 # one line from each
+show(ensemble('rain', time=48).probability(above=25)) # the chance of 25 mm
+plot_plume(43.07, -89.4)                              # all 31 for one place
+```
+
 ## Save and share
 **Project** saves your maps, their data, the windows and the notebook in one `.weather` file. Anyone with Weather Studio can open it, even after the original data is gone from the servers. Opening a project never runs the code in it; that only happens when you press Run. The same menu exports the map as a picture, or as an MP4 movie of a loop, a turn round a storm, or your last flight.
 
@@ -108,7 +120,7 @@ Most other clients take this in their settings:
 
 Then ask things like "how cold are the cloud tops near Madison?", "show me the radar over Moore on 20 May 2013 at 20:17 UTC", "when does NOAA 20 pass over tonight?" or "save the 11 minus 12 micron difference as netCDF".
 
-There are 19 tools: satellite images, radar scans and slices, soundings, airport reports, forecast maps, series and sections, satellite passes, files on your computer, and old bundles and scripts. Each answers with numbers and usually a picture. Image results get an id, so the agent can sample, subtract, redraw or save them later. Saved files go to `exports/` and never overwrite. The agent can open any data file you can.
+There are 22 tools: satellite images, radar scans and slices, lightning, soundings, airport reports, fronts, forecast maps, series and sections, ensemble forecasts, satellite passes, files on your computer, and old bundles and scripts. Each answers with numbers and usually a picture. Image results get an id, so the agent can sample, subtract, redraw or save them later. Saved files go to `exports/` and never overwrite. The agent can open any data file you can.
 
 Agents cannot run code through this unless you add `--allow-python` after `mcp.sh`, which lets them run any Python on your computer.
 

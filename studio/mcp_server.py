@@ -13,7 +13,7 @@ from mcp.types import ToolAnnotations
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "exports"
-GUIDE = """Weather and satellite data from Weather Studio: live GOES images, NEXRAD radar (live or any date since the 1990s), weather balloons, airport reports, the GFS forecast, satellite passes, and local satellite or model files.
+GUIDE = """Weather and satellite data from Weather Studio: live GOES images, NEXRAD radar (live or any date since the 1990s), weather balloons, airport reports, the GFS forecast and its ensemble, lightning, fronts, satellite passes, and local satellite or model files.
 
 Places are always latitude and longitude in degrees, with west and south negative. Times are UTC, like 2013-05-20 20:17. Leave the time out for the latest.
 Tools that fetch an image return a result_id. Pass it to sample_result, combine_results, draw_result or save_result to go further without fetching again.
@@ -121,7 +121,7 @@ def natural_color_picture(lat: Lat | None = None, lon: Lon | None = None, radius
 
 @tool()
 def radar_scan(site: Annotated[str | None, Arg(description="NEXRAD station such as KTLX. Leave out and give lat and lon to use the nearest")] = None, lat: Lat | None = None, lon: Lon | None = None, time: Time = None,
-               product: Annotated[Literal["reflectivity", "velocity", "width", "zdr", "correlation", "phase"], Arg(description="reflectivity (dBZ) is rain and hail; velocity (m/s) is wind, negative toward the radar; zdr and correlation help tell rain from hail or debris")] = "reflectivity",
+               product: Annotated[Literal["reflectivity", "velocity", "unfolded", "width", "zdr", "correlation", "phase"], Arg(description="reflectivity (dBZ) is rain and hail; velocity (m/s) is wind, negative toward the radar; zdr and correlation help tell rain from hail or debris")] = "reflectivity",
                view: Annotated[Literal["sweep", "composite", "height"], Arg(description="sweep is one tilt, composite the strongest value at any height, height a level cut at height_km")] = "sweep", tilt: Annotated[int, Arg(ge=0, le=20, description="0 is the lowest sweep")] = 0, height_km: Annotated[float, Arg(gt=0, le=20)] = 5, radius_km: Near = 150, picture: Pic = True):
     """A weather radar scan, live or from the archive back to the 1990s. Above 40 dBZ is heavy rain, above 60 usually hail. Velocity is not unfolded, so very strong winds can appear with the wrong sign."""
     from weather.nexrad import PRODUCTS, SITES, radar
@@ -136,7 +136,7 @@ def radar_scan(site: Annotated[str | None, Arg(description="NEXRAD station such 
 
 
 @tool()
-def radar_slice(site: str, start_lat: Lat, start_lon: Lon, end_lat: Lat, end_lon: Lon, time: Time = None, product: Literal["reflectivity", "velocity", "width", "zdr", "correlation", "phase"] = "reflectivity", picture: Pic = True):
+def radar_slice(site: str, start_lat: Lat, start_lon: Lon, end_lat: Lat, end_lon: Lon, time: Time = None, product: Literal["reflectivity", "velocity", "unfolded", "width", "zdr", "correlation", "phase"] = "reflectivity", picture: Pic = True):
     """A vertical slice through a storm between two points, from one radar scan. Shows how tall it is and where the heavy core sits."""
     from weather.nexrad import radar
     from weather.render import chart_png
@@ -250,6 +250,48 @@ def forecast_section(field: Field, start_lat: Lat, start_lon: Lon, end_lat: Lat,
 
 
 # ---------- satellites overhead
+@tool()
+def lightning_flashes(lat: Lat | None = None, lon: Lon | None = None, radius_km: Near = 500, minutes: Annotated[float, Arg(gt=0, le=180, description="How long before the time to count")] = 15, time: Time = None, satellite: Literal["east", "west"] = "east", picture: Pic = True):
+    """Lightning seen by GOES, live or from any date since 2018, over the Americas and nearby oceans between 54 S and 54 N. Counts flashes, inside clouds as well as to the ground. Give a place to count near it and find the closest flash."""
+    from weather import flash_density, lightning
+    from weather.render import map_png
+    _pair(lat, lon); f = lightning(time, minutes, satellite); d = {"satellite": f.attrs["satellite"], "from": f.attrs["start"], "to": f.attrs["end"], "flashes_seen": len(f)}; q = f
+    if lat is not None:
+        from pyproj import Geod
+        km = Geod(ellps="WGS84").inv(np.full(len(f), lon), np.full(len(f), lat), f.lon.to_numpy(), f.lat.to_numpy())[2] / 1000 if len(f) else np.zeros(0); q = f[km <= radius_km]; d.update(within_km=radius_km, flashes_near=len(q)); d["closest"] = {"km": round(float(km.min()), 1), "time": f.time.iloc[int(km.argmin())].strftime("%Y-%m-%dT%H:%M:%SZ")} if len(f) else None
+    if not picture or not len(q): return d
+    step = max(.02, (radius_km / 5000) if lat is not None else .1); r = radius_km / 111.2; box = dict(south=max(-89, lat - r), north=min(89, lat + r), west=lon - r / max(.2, np.cos(np.radians(lat))), east=lon + r / max(.2, np.cos(np.radians(lat)))) if lat is not None else {}; g = flash_density(q, step, **box); return d, Image(data=map_png(g, f"Lightning, {minutes:g} minutes to {d['to'][:16].replace('T', ' ')} UTC", "inferno", lat=lat, lon=lon, radius_km=radius_km if lat is not None else None, marks=[{"lat": lat, "lon": lon}] if lat is not None else ()), format="png")
+
+
+@tool()
+def ensemble_forecast(lat: Lat, lon: Lon, field: Annotated[Literal["surface temperature", "surface wind", "rain", "pressure", "snow depth", "cape", "water", "height", "temperature", "humidity", "wind"], Arg(description="height, temperature, humidity and wind are aloft and need level_hPa. rain is over over_hours")] = "surface temperature", hours_ahead: Annotated[int, Arg(ge=6, le=360)] = 48, level_hPa: Literal[10, 50, 100, 200, 250, 500, 700, 850, 925, 1000] | None = None,
+                      above: Annotated[float | None, Arg(description="Also give the chance of going over this value, in the answer's unit (K, m/s, mm, hPa, m, J/kg, %)")] = None, below: float | None = None, over_hours: Annotated[int, Arg(ge=6, le=240, multiple_of=6)] = 24, radius_km: Near = 1500, picture: Pic = False):
+    """How sure a forecast is: 31 runs of the GEFS model at a place, with their mean, range and the chance of passing a limit. Use forecast_at for a single best forecast. The picture maps the chance, or the mean when no limit is given."""
+    from weather import ensemble
+    from weather.render import map_png
+    e = ensemble(field, level_hPa, hours_ahead, over=over_hours); v = e.at(lat, lon); d = {"name": e.name, "unit": e.unit, "valid": e.time, "run": e.run, "members": len(e), "mean": _r(v.mean(), 4), "lowest": _r(v.min(), 4), "highest": _r(v.max(), 4), "middle_half": [_r(x, 4) for x in np.percentile(v, [25, 75])]}; m = np.ones(len(v), bool)
+    if above is not None: m &= v > above
+    if below is not None: m &= v < below
+    if above is not None or below is not None: d["chance_percent"] = round(100 * float(m.mean())); d["limits"] = {"above": above, "below": below}
+    if not picture: return d
+    f = e.probability(above, below) if "limits" in d else e.mean(); return d, Image(data=map_png(f, f"{f.name}, {e.time[:16].replace('T', ' ')} UTC", *(("YlGnBu", (0, 100)) if "limits" in d else ()), lat=lat, lon=lon, radius_km=radius_km, marks=[{"lat": lat, "lon": lon}]), format="png")
+
+
+@tool()
+def surface_fronts(time: Time = None, picture: Pic = True):
+    """Fronts, highs and lows over North America as drawn by the US Weather Prediction Center every three hours, live or past."""
+    import tempfile
+    import weather
+    from weather.session import panels
+    keep = list(panels); l = weather.fronts(time, new=True)
+    try:
+        s = l.shapes; p = lambda q: [round(q[1], 1), round(q[0], 1)]; d = {"valid": l._s["frames"][0]["time"], **{k: [{"pressure_hPa": int(x["t"]) if x["t"] else None, "at": p(x["c"][0])} for x in s if x["k"] == k[:-1]] for k in ("highs", "lows")}, "fronts": [{"kind": x["k"], "from": p(x["c"][0]), "to": p(x["c"][-1]), "points": len(x["c"])} for x in s if x["k"] not in ("high", "low")]}
+        if not picture: return d
+        weather.look_box(20, 58, -135, -55)
+        with tempfile.TemporaryDirectory() as t: return d, Image(data=Path(weather.save_picture(Path(t) / "f.png", 1000, 640)).read_bytes(), format="png")
+    finally: panels[:] = keep
+
+
 @tool()
 def satellite_passes(satellite: Annotated[str, Arg(description="Name as on celestrak.org: SUOMI NPP, NOAA 20, NOAA 21, TERRA, AQUA, METOP-C, LANDSAT 9 ...")], lat: Lat, lon: Lon, days: Annotated[float, Arg(gt=0, le=14)] = 2, above_degrees: Annotated[float, Arg(ge=0, lt=90, description="Ignore passes lower in the sky than this")] = 5, start: Time = None):
     """When a satellite passes over a place: rise, highest point and set times, and how high it gets. Uses current orbits, good for about two weeks either side of today."""

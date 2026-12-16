@@ -4,8 +4,9 @@ import {blob} from './api.js';
 export function barb(g,v){if(v<2.5){g.beginPath();g.arc(0,0,3,0,7);g.stroke();return}let r=Math.round(v/5)*5,at=-24;g.beginPath();g.moveTo(0,0);g.lineTo(at,0);while(r>=50){g.stroke();g.beginPath();g.moveTo(at,0);g.lineTo(at+3,-9);g.lineTo(at+6,0);g.fill();g.beginPath();r-=50;at+=7}while(r>=10){g.moveTo(at,0);g.lineTo(at-4,-9);r-=10;at+=4}if(r>=5){if(at==-24)at+=4;g.moveTo(at,0);g.lineTo(at-2,-5)}g.stroke()}
 export class Wind{
   constructor(map,spec){this.map=map;this.spec=spec;this.c=document.createElement('canvas');this.c.className='wind';map.getCanvasContainer().append(this.c);this.p=[];this.clear=()=>{this.still=performance.now()+120;this.g?.clearRect(0,0,this.c.width,this.c.height)};map.on('move',this.clear);map.on('resize',this.clear);this.load();this.loop=this.loop.bind(this);this.raf=requestAnimationFrame(this.loop)}
-  async load(){const f=this.f=this.spec.frames[0];this.d=new Float32Array(await blob(f.uv))}
-  set(s){const o=this.spec.frames[0].uv;this.spec=s;this.drawn=0;if(o!=s.frames[0].uv)this.load()}
+  async load(){const f=this.spec.frames[Math.min(this.step||0,this.spec.frames.length-1)],d=new Float32Array(await blob(f.uv));this.f=f;this.d=d;this.key=f.uv;this.drawn=0}
+  at0(i){this.step=i;if(this.spec.frames[Math.min(i,this.spec.frames.length-1)].uv!=this.key)this.load()}
+  set(s){this.spec=s;this.drawn=0;this.at0(this.step||0)}
   remove(){cancelAnimationFrame(this.raf);this.map.off('move',this.clear);this.map.off('resize',this.clear);this.c.remove()}
   at(o,a){const f=this.f,span=f.east-f.west,dx=span/(f.w-1),world=span+dx>359;let x=((o-f.west)%360+360)%360;if(!world&&x>span||a>f.north||a<f.south)return;x/=dx;const y=(f.north-a)/(f.north-f.south)*(f.h-1),i=Math.floor(x),j=Math.min(f.h-2,Math.floor(y)),s=x-i,t=y-j,q=(r,c)=>{const k=(r*f.w+(world?c%f.w:Math.min(c,f.w-1)))*2;return[this.d[k],this.d[k+1]]};const[A,B,C,D]=[q(j,i),q(j,i+1),q(j+1,i),q(j+1,i+1)];if(A[0]<-1e29||B[0]<-1e29||C[0]<-1e29||D[0]<-1e29)return;return[0,1].map(k=>(A[k]*(1-s)+B[k]*s)*(1-t)+(C[k]*(1-s)+D[k]*s)*t)}
   hidden(o,a){try{return this.map.transform.isLocationOccluded?.({lng:o,lat:a})}catch{return false}}

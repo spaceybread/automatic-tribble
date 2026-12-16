@@ -98,7 +98,8 @@ def chart_png(spec):
             if spec.get(k): a.set_ticks([t for t, _ in spec[k]], [n for _, n in spec[k]])
         b = f.add_axes([.93, .13, .015, .77]); f.colorbar(im, cax=b); _dress(b); b.set_title(spec.get("unit") or "", fontsize=8, color="#c8d0d4")
     elif spec["kind"] == "line":
-        for l in spec["lines"]: ax.plot(num(l["x"]), num(l["y"]), lw=1.4, label=l["name"])
+        for l in spec["lines"]: ax.plot(num(l["x"]), num(l["y"]), lw=l.get("w", 1.4), color=l.get("color"), label=l["name"] or "_")
+        if spec.get("xt"): ax.set_xticks([t for t, _ in spec["xt"]], [n for _, n in spec["xt"]])
         ax.grid(color="#2c3338"); len(spec["lines"]) > 1 and ax.legend(fontsize=8, facecolor="#14181b", labelcolor="#fff")
     ax.set_xlabel(spec.get("x", ""), fontsize=9); ax.set_ylabel(spec.get("y", ""), fontsize=9); ax.set_title(spec.get("title", ""), fontsize=11, loc="left", color="#fff"); return _png(f)
 
@@ -115,6 +116,37 @@ def _skewt(s):
     if s["barbs"]: b = np.array(s["barbs"], float); b = b[b[:, 0] >= 100]; ax.barbs(np.full(len(b), 47), Y(b[:, 0]), b[:, 1], b[:, 2], length=6, color="#fff", lw=.8)
     for i, (k, v) in enumerate(s["table"]): f.text(.71, .9 - i * .035, k, color="#c8d0d4", fontsize=9); f.text(.985, .9 - i * .035, str(v), color="#fff", fontsize=9, ha="right", weight="bold")
     return _png(f)
+
+
+def _shape(ax, c, near, area, width, height, alpha):
+    """One front or drawn shape, with the same symbols as the page. Teeth sit to the left of the way the line runs."""
+    s, n, w, e = area; sx, sy = width / (e - w), height / (n - s); q = np.array(c["xy"], float); q[:, 0] += 360 * np.round(((w + e) / 2 - q[0, 0]) / 360); k, col = c["k"], c["color"]; sh = dict(clip_on=True, zorder=6)
+    from matplotlib import patheffects as pe
+    dark = [pe.withStroke(linewidth=3, foreground="#000000")]
+    if k in ("high", "low", "text", "mark"):
+        x, y = q[0]
+        if not (w < x < e and s < y < n): return
+        if k == "mark": ax.plot(x, y, "o", mfc="none", mec=col, ms=10, mew=2, **sh); c["t"] and ax.annotate(c["t"], (x, y), (0, 9), textcoords="offset points", color="#fff", ha="center", fontsize=9, weight="bold", path_effects=dark)
+        else: ax.text(x, y, {"high": "H", "low": "L"}.get(k, c["t"]), color=col, fontsize=11 if k == "text" else 19, weight="bold", ha="center", va="center", path_effects=dark, **sh); k != "text" and c["t"] and ax.annotate(c["t"], (x, y), (0, -17), textcoords="offset points", color="#fff", ha="center", fontsize=9, weight="bold", path_effects=dark)
+        return
+    if k == "area": ax.fill(q[:, 0], q[:, 1], color=col, alpha=.22 * alpha, lw=0)
+    p = np.c_[q[:, 0] * sx, q[:, 1] * sy]; d = np.r_[0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))]
+    if d[-1] < 1: return
+    def at(t): return np.interp(t, d, p[:, 0]), np.interp(t, d, p[:, 1])
+    def sign(t, round_, color, side=1, r=7, fill=True):
+        x, y = at(t); a, b = at(min(d[-1], t + 2)), at(max(0, t - 2)); th = np.arctan2(a[1] - b[1], a[0] - b[0]); g = np.linspace(0, np.pi, 14); m = np.c_[np.cos(g), np.sin(g)] * r if round_ else np.array([[-r, 0], [0, r * 1.45], [r, 0]]); m = m * [1, side]; X, Y = x + m[:, 0] * np.cos(th) - m[:, 1] * np.sin(th), y + m[:, 0] * np.sin(th) + m[:, 1] * np.cos(th)
+        if fill: ax.fill(X / sx, Y / sy, color=color, alpha=alpha, lw=0, **sh)
+        else: ax.plot(X / sx, Y / sy, color=color, lw=1.4, alpha=alpha, **sh)
+    if k == "stationary":
+        for i, t in enumerate(np.arange(0, d[-1], 26)): u = np.linspace(t, min(d[-1], t + 26), 12); x, y = at(u); ax.plot(x / sx, y / sy, color="#ff3b30" if i % 2 else "#3d7bff", lw=c["w"], alpha=alpha, **sh)
+        for i, t in enumerate(np.arange(13, d[-1], 26)): sign(t, i % 2, "#ff3b30" if i % 2 else "#3d7bff", -1 if i % 2 else 1)
+        return
+    ax.plot(q[:, 0], q[:, 1], color=col, lw=c["w"] * .8, alpha=alpha, ls={"trough": (0, (4, 3)), "squall": (0, (5, 2, 1, 2, 1, 2))}.get(k, "-"), **sh)
+    gap = {"cold": 26, "warm": 26, "occluded": 20, "dryline": 15}.get(k)
+    if gap:
+        for i, t in enumerate(np.arange(gap / 2, d[-1], gap)): sign(t, k in ("warm", "dryline") or k == "occluded" and i % 2, col, 1, 6 if k == "dryline" else 7, k != "dryline")
+    if k == "arrow": a, b = q[-1], np.array(at(max(0, d[-1] - 12))) / [sx, sy]; ax.annotate("", a, b, arrowprops=dict(arrowstyle="-|>", color=col, lw=c["w"] * .8, mutation_scale=18), zorder=6)
+    if c["t"]: x, y = at(d[-1] / 2); ax.annotate(c["t"], (x / sx, y / sy), (0, 10), textcoords="offset points", color="#fff", ha="center", fontsize=9, weight="bold", path_effects=dark)
 
 
 def scene(layers, area, width, height, index=0, labels=(), notes=(), outlines=True, scale=None, background="#000000", tilt=None, turn=None, stretch=None):
@@ -152,18 +184,23 @@ def scene(layers, area, width, height, index=0, labels=(), notes=(), outlines=Tr
         elif k == "contour":
             lut = np.frombuffer(base64.b64decode(d["rgb"]), "u1").reshape(256, 3) / 255 if d.get("rgb") else None
             for c in blob(fr["lines"]):
-                q = np.array(c["xy"], float); q[:, 0] = near(q[:, 0]); col = d["color"] or (lut[int(np.clip((c["z"] - d["range"][0]) / (d["range"][1] - d["range"][0]) * 255, 0, 255))] if lut is not None else "#fff"); ax.plot(q[:, 0], q[:, 1], color=col, lw=d["width"], alpha=a)
+                q = np.array(c["xy"], float); q[:, 0] += 360 * np.round((mid - q[:, 0].mean()) / 360); col = d["color"] or (lut[int(np.clip((c["z"] - d["range"][0]) / (d["range"][1] - d["range"][0]) * 255, 0, 255))] if lut is not None else "#fff")
+                for turn in (-360, 0, 360):                                  # a line right round the world shows on both sides
+                    if q[:, 0].max() + turn > w and q[:, 0].min() + turn < e: ax.plot(q[:, 0] + turn, q[:, 1], color=col, lw=d["width"], alpha=a, scalex=False, scaley=False)
                 if d.get("labels") and len(q) > 50 and w < q[len(q) // 2, 0] < e and s < q[len(q) // 2, 1] < n: ax.text(*q[len(q) // 2], f"{c['z']:g}", color=col, fontsize=8, ha="center", clip_on=True)
         elif k == "points":
             for c in blob(fr["points"]):
                 x, y = near(c["p"][0]), c["p"][1]; col = d["color"] or "#ffd23f"
                 if s < y < n and w < x < e: ax.plot(x, y, "o", color=col, ms=c.get("s", d["size"]), alpha=a); c["t"] and ax.annotate(c["t"], (x, y), (0, 6), textcoords="offset points", color="#fff", fontsize=9, ha="center")
+        elif k == "drawing":
+            for c in blob(fr["shapes"]): _shape(ax, c, near, (s, n, w, e), width, height, a)
         elif k == "stations":
             used = set()
             for c in blob(fr["points"]):
                 x, y = near(c["p"][0]), c["p"][1]; q = int((x - w) / (e - w) * width / 44), int((y - s) / (n - s) * height / 34)
                 if not (s < y < n and w < x < e) or q in used: continue
                 used.add(q); ax.plot(x, y, "o", mfc="none", mec="#fff", ms=5); c["t"] is not None and ax.annotate(str(c["t"]), (x, y), (-6, 4), textcoords="offset points", color="#ff9a8a", fontsize=8, ha="right"); c["d"] is not None and ax.annotate(str(c["d"]), (x, y), (-6, -10), textcoords="offset points", color="#7fe08f", fontsize=8, ha="right")
+                if c.get("g"): from metpy.plots.wx_symbols import wx_symbol_font; ax.text(x, y, c["g"], fontproperties=wx_symbol_font, fontsize=14, color="#ffd76a", ha="left", va="center", clip_on=True)
         elif k == "wind":
             uv = np.fromfile(BLOBS / fr["uv"], "<f4").reshape(fr["h"], fr["w"], 2); X, Y = near(np.linspace(fr["west"], fr["east"], fr["w"])), np.linspace(fr["north"], fr["south"], fr["h"]); X, Y = np.meshgrid(X, Y); m = (X > w) & (X < e) & (Y > s) & (Y < n) & (uv[..., 0] > -1e29); q = max(1, int(np.sqrt(m.sum() / 500))); g = np.zeros_like(m); g[::q, ::q] = True; m &= g; c = 1 if "kt" in str(d["unit"]) or "knot" in str(d["unit"]) else 1.943844; ax.barbs(X[m], Y[m], uv[..., 0][m] * c, uv[..., 1][m] * c, length=5, lw=.7, color=d["color"] or "#fff")
     if outlines: _outlines(ax, area)

@@ -334,5 +334,41 @@
   "name": "Teach a network with TensorFlow",
   "about": "Learn to estimate one infrared band from two others, and map where it is wrong",
   "code": "import tensorflow as tf\ntf.keras.utils.set_random_seed(0)\na, b, target = goes(8, detail='quick'), goes(15, detail='quick'), goes(13, detail='quick')\nX = np.stack([a.values, b.values], -1).reshape(-1, 2)\ny = target.values.ravel()\nok = np.isfinite(X).all(1) & np.isfinite(y)\nnorm = lambda z: (z - 260) / 30\nnet = tf.keras.Sequential([tf.keras.Input((2,)), tf.keras.layers.Dense(24, 'relu'), tf.keras.layers.Dense(24, 'relu'), tf.keras.layers.Dense(1)])\nnet.compile('adam', 'mse')\nnet.fit(norm(X[ok]), norm(y[ok]), batch_size=4096, epochs=6, verbose=0)\nerror = np.full(len(y), np.nan)\nerror[ok] = net.predict(norm(X[ok]), batch_size=65536, verbose=0)[:, 0] * 30 + 260 - y[ok]\nshow(target.like(error.reshape(target.shape), 'Network error', 'K'), cmap='RdBu_r', range=(-5, 5))\nprint('Typical error', round(float(np.nanstd(error)), 2), 'K')"
+ },
+ {
+  "group": "Forecasting",
+  "name": "Unfolding a hurricane",
+  "about": "Ian's winds were too fast for the radar to measure in one go. On the left they fold over, on the right they are put right.",
+  "code": "scan = radar('KTBW', '2022-09-28 18:00')\nshow(scan['velocity'])\nshow(scan['unfolded'], new=True)\nlook(27, -82.7, zoom=6)"
+ },
+ {
+  "group": "Forecasting",
+  "name": "Lightning in the eyewall",
+  "about": "Ten minutes of lightning over Hurricane Ian, on top of its clouds.",
+  "code": "show(goes(13, time='2022-09-28 18:00'), cmap='gray_r', range=(190, 300))\nshow_lightning(time='2022-09-28 18:00', minutes=10)\nlook(26.5, -82.5, zoom=5.5)"
+ },
+ {
+  "group": "Forecasting",
+  "name": "Fronts of the day",
+  "about": "The official fronts, highs and lows, with airport reports.",
+  "code": "show_stations()\nfronts()\nlook(39, -96, zoom=3.6)"
+ },
+ {
+  "group": "Forecasting",
+  "name": "How sure is the forecast?",
+  "about": "The 500 hPa height in 31 forecasts for five days from now. Where the lines spread out, nobody knows yet.",
+  "code": "runs = ensemble('height', 500, time=120)\nshow(runs.spread(), cmap='magma')\nspaghetti(runs, 5520)\nlook(45, -95, zoom=2.4)"
+ },
+ {
+  "group": "Forecasting",
+  "name": "The chance of rain",
+  "about": "How many of 31 forecasts bring more than 10 mm of rain, two days from now.",
+  "code": "rain = ensemble('rain', time=48)\nshow(rain.probability(above=10), cmap='YlGnBu', range=(0, 100)).hide_below = 5\nlook(40, -95, zoom=2.6)"
+ },
+ {
+  "group": "Forecasting",
+  "name": "Ten days for one city",
+  "about": "The temperature in Madison, Wisconsin, in 31 forecasts.",
+  "code": "points(43.07, -89.4, text='Madison')\nplot_plume(43.07, -89.4, hours=240, step=24, unit='degC')"
  }
 ]
