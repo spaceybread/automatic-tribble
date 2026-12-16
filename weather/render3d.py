@@ -2,7 +2,7 @@
 import base64
 import numpy as np
 
-DEEP = {"solid", "mist", "paths3d"}
+DEEP = {"solid", "mist", "paths3d", "wall"}
 _LIGHT = [np.array(v, float) / np.linalg.norm(v) for v in ((-.45, .35, .82), (.7, -.5, .35), (-.35, .2, .91))]
 
 
@@ -74,6 +74,14 @@ def _surface(cam, img, depth, s, fr, read):
         if a > .99: depth.ravel()[px] = Z[k]
 
 
+def _wall(cam, img, depth, s, fr, read):
+    """A curtain: values standing along a path."""
+    q = np.frombuffer(read(fr["points"]), "<f4").reshape(-1, 2); v = np.frombuffer(read(fr["values"]), "<f4").reshape(fr["ny"], fr["nx"]); n = len(q); p = np.zeros((2 * n, 3)); p[:n, :2] = p[n:, :2] = q; p[:n, 2], p[n:, 2] = fr["bottom"] * 1000, fr["top"] * 1000; i = np.arange(n - 1); g = _fill(cam, p, np.concatenate([np.c_[i, i + 1, i + n + 1], np.c_[i, i + n + 1, i + n]]))
+    if g is None: return
+    tri = np.concatenate([np.c_[i, i + 1, i + n + 1], np.c_[i, i + n + 1, i + n]]); which, w, _, (x, y, d) = g; mix = lambda a: (a[tri[which]] * w).sum(1); col, row = mix(np.tile(np.arange(n), 2).astype(float)), mix(np.r_[np.zeros(n), np.ones(n)]); c = v[np.clip(np.round(col).astype(int), 0, n - 1), np.clip((row * fr["nx"]).astype(int), 0, fr["nx"] - 1)]; ok = (c > -1e29) & (c >= s["hide"] if s.get("hide") is not None else True); X, Y, Z = (mix(a)[ok] for a in (x, y, d)); c = c[ok]; px, k = _closest(cam.W, cam.H, X, Y, Z); see = Z[k] <= depth.ravel()[px] * 1.0005; px, k = px[see], k[see]; im = img.reshape(-1, 3); a = s["opacity"]; im[px] = im[px] * (1 - a) + _paint(s, c[k]) * a
+    if a > .99: depth.ravel()[px] = Z[k]
+
+
 def _ribbon(cam, img, depth, s, fr, read):
     q = np.frombuffer(read(fr["points"]), "<f4").reshape(fr["n"], fr["m"], 4); r = max(.8, s["width"] / 2); g = np.arange(-int(np.ceil(r)), int(np.ceil(r)) + 1); ox, oy = np.meshgrid(g, g); m = ox ** 2 + oy ** 2 <= r * r + .3; ox, oy = ox[m], oy[m]
     for shade in (True, False):
@@ -123,7 +131,7 @@ def draw(layers, area, width, height, ground, index=0, tilt=55, turn=-18, stretc
     from .session import BLOBS
     deep = [l._s for l in layers if l._s["kind"] in DEEP and l._s["visible"] and l._s["opacity"]]; b = [s["box"] for s in deep]; s, n, w, e = area; mid = (w + e) / 2; shift = [360 * round((mid - (q[0] + q[1]) / 2) / 360) for q in b]; box = [min(q[0] + k for q, k in zip(b, shift)), max(q[1] + k for q, k in zip(b, shift)), min(q[2] for q in b), max(q[3] for q in b), 0.0, max(q[5] for q in b)]
     ex = stretch or natural(box); cam = Camera(area, box[5], width, height, tilt, turn, ex); img, depth = _ground(cam, np.asarray(ground.convert("RGB"), "f4") / 255, to_rgb(background)); read = lambda h: (BLOBS / h).read_bytes(); tags = _frame(cam, img, depth, box); at = lambda q: q["frames"][min(index, len(q["frames"]) - 1)]
-    for q in sorted(deep, key=lambda q: (q["kind"] == "mist", q["opacity"] < .99, q["kind"] == "solid")): {"solid": _surface, "mist": _mist, "paths3d": _ribbon}[q["kind"]](cam, img, depth, q, at(q), read)
+    for q in sorted(deep, key=lambda q: (q["kind"] == "mist", q["opacity"] < .99, q["kind"] == "solid")): {"wall": _wall, "solid": _surface, "mist": _mist, "paths3d": _ribbon}[q["kind"]](cam, img, depth, q, at(q), read)
     im = Image.fromarray((np.clip(img, 0, 1) * 255).round().astype("u1")); d = ImageDraw.Draw(im)
     for x, y, t in tags: d.text((x - 6, y), t, fill="#ffffff", anchor="rm", stroke_width=2, stroke_fill="#000000")
     return im

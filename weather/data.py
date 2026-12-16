@@ -345,6 +345,11 @@ class Grid(Collection):
         from .solid import grid_volume
         return grid_volume(self, variable, time, south, north, west, east, top, every)
 
+    def curtain(self, variable, start, end, time=None, top=100):
+        """A slice between two (lat, lon) points, for show_curtain() and plot_curtain()."""
+        from .curtain import grid_curtain
+        return grid_curtain(self, variable, start, end, time, top)
+
     def sounding(self, lat, lon, time=None):
         """The forecast column over a place, ready for plot_skewt()."""
         from .obs import Sounding
@@ -390,10 +395,22 @@ def open(*paths):
     for p in paths:
         if "://" not in p and not Path(p).exists(): raise FileNotFoundError(f"No file at {p}")
     n = Path(paths[0]).name
+    from . import curtain, geo, leo
+    if "://" not in paths[0] and Path(paths[0]).is_dir():
+        if any(geo.HRIT.match(p.name) for p in Path(paths[0]).iterdir()): return geo.read_meteosat(paths)
+        raise ValueError(f"{n} is a folder. Open the files in it")
     if len(paths) == 1 and "://" not in paths[0] and Path(paths[0]).suffix.lower() in (".mcv", ".mcvz", ".xidv", ".zidv"): raise ValueError("That is a bundle. Use open_bundle() to open it, or bundle_to_python() to turn it into code")
     if len(paths) == 1 and "://" not in paths[0] and Path(paths[0]).is_file() and _is_area(paths[0]): return _area(paths[0])
     if len(paths) == 1 and "://" not in paths[0] and is_level2(paths[0]): return RadarVolume(Path(paths[0]).read_bytes(), n)
+    for test, fn in ((r"(SVDNB|GDNBO)_", leo.read_dnb), (r"(SATMS|GATMO)_", leo.read_atms), (r"NUCAPS-EDR", leo.Nucaps), (r"EFIRE-VIIRS", leo.read_fires), (r"HS_H\d\d_", geo.read_himawari), (geo.HRIT, geo.read_meteosat)):
+        if all(re.match(test, Path(p).name) for p in paths): return fn(paths)
+    if all(re.match(r"SV[MI]\d\d_", Path(p).name) for p in paths):
+        try: return leo.read_band(paths)
+        except ValueError as e:
+            if "latitude" in str(e): raise
     if len(paths) == 1:
+        if re.match(r"CAL_LID_L(1|2_VFM)", n): return curtain.read_calipso(paths[0])
+        if "_CS_2B-GEOPROF" in n: return curtain.read_cloudsat(paths[0])
         for test, fn in ((re.match(r"G[MI]\w+-SV", n), _viirs), (re.match(r"OR_ABI-L(1b|2-CMIP)", n), _abi), (re.match(r"(PACE_OCI|AQUA_MODIS|.*VIIRS).*L2", n), _ocean)):
             if test:
                 r = fn(paths[0])

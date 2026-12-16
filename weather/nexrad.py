@@ -167,6 +167,11 @@ class RadarVolume:
         from .solid import radar_volume
         return radar_volume(self, product, size, step, top)
 
+    def curtain(self, start, end, product="reflectivity", top=18.0):
+        """A slice between two (lat, lon) points, for show_curtain() and plot_curtain()."""
+        from .curtain import radar_curtain
+        return radar_curtain(self, start, end, product, top)
+
     def slice(self, start, end, product="reflectivity", top=18.0, n=420, levels=150):
         """A vertical slice between two (lat, lon) points: distance (km), height (km above sea level), values."""
         from pyproj import Geod

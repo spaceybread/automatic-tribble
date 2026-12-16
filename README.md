@@ -64,6 +64,20 @@ show(ensemble('rain', time=48).probability(above=25)) # the chance of 25 mm
 plot_plume(43.07, -89.4)                              # all 31 for one place
 ```
 
+## More satellites
+```python
+show(himawari(13))                                    # Asia and Australia, live or back to 2020
+show(polar('dnb', 41, -88)['Night view'], cmap='gray')  # city lights on the last night pass
+show(polar('atms', 26, -82)['16'])                    # rain, seen through the cloud
+plot_skewt(polar('nucaps', 35, -97).sounding(35, -97))  # a sounding from space
+show_fires(polar('fires', -10, 25))
+show(load('folder of Meteosat HRIT files')['IR_108'])   # Europe and Africa, from EUMETSAT
+show_curtain(load('CAL_LID_L2_VFM-Standard-V4-51.2019-07-12T04-47-04ZD.hdf').part(south=0, north=30))
+show_curtain(gfs().curtain('Temperature_isobaric', (60, -95), (20, -95)))
+```
+
+Himawari and the polar satellites come from NOAA's public archives. Meteosat, CALIPSO and CloudSat files need a free account with EUMETSAT, NASA or the CloudSat team, so you download those yourself.
+
 ## Save and share
 **Project** saves your maps, their data, the windows and the notebook in one `.weather` file. Anyone with Weather Studio can open it, even after the original data is gone from the servers. Opening a project never runs the code in it; that only happens when you press Run. The same menu exports the map as a picture, or as an MP4 movie of a loop, a turn round a storm, or your last flight.
 
@@ -120,7 +134,7 @@ Most other clients take this in their settings:
 
 Then ask things like "how cold are the cloud tops near Madison?", "show me the radar over Moore on 20 May 2013 at 20:17 UTC", "when does NOAA 20 pass over tonight?" or "save the 11 minus 12 micron difference as netCDF".
 
-There are 22 tools: satellite images, radar scans and slices, lightning, soundings, airport reports, fronts, forecast maps, series and sections, ensemble forecasts, satellite passes, files on your computer, and old bundles and scripts. Each answers with numbers and usually a picture. Image results get an id, so the agent can sample, subtract, redraw or save them later. Saved files go to `exports/` and never overwrite. The agent can open any data file you can.
+There are 24 tools: satellite images, passes of polar satellites, radar scans and slices, lightning, soundings, airport reports, fronts, forecast maps, series and sections, ensemble forecasts, satellite passes, files on your computer, and old bundles and scripts. Each answers with numbers and usually a picture. Image results get an id, so the agent can sample, subtract, redraw or save them later. Saved files go to `exports/` and never overwrite. The agent can open any data file you can.
 
 Agents cannot run code through this unless you add `--allow-python` after `mcp.sh`, which lets them run any Python on your computer.
 

@@ -8,8 +8,10 @@ Checked against the user guide, the 1.9 tutorials, the 2018 and 2025 demos and t
 - Yes: real-time ADDE images, enhancements, loops, band choice, masking, band differences, histograms (`example18.py`, `user-band.py`, `image-movie.py`, Formulas)
 - Yes: sandwich, airmass and true-color composites; MODIS and VIIRS true color; NDVI
 - Yes: overlaying text, points, tracks and tables such as earthquakes
-- Partly: JPSS. VIIRS M-bands and CrIS work. Day/Night Band, ATMS, NUCAPS and fire products are untested
-- Partly: geostationary. GOES ABI over ADDE and L1b files works. Himawari, MSG and FY2E are untested
+- Yes: JPSS. VIIRS bands, Day/Night Band, CrIS, ATMS, NUCAPS soundings and fires, from your files or fetched by place and time
+- Yes: GOES ABI, and Himawari. On the two strips compared, Himawari matched satpy to 0.001 K
+- Partly: Meteosat (MSG). Uncompressed HRIT files work and matched satpy to 0.001 K. Compressed HRIT and EUMETSAT's native format do not
+- No: FY2E
 - No example possible now: 1993 blizzard (`example15.py`). `pappy.ssec.wisc.edu` does not resolve, and UCAR's copy returned no images
 - Untested: Joplin 2011 local AREA files, ABI cloud mask
 - Yes: orbit tracks from TLE, swath edges, ground-station rings, overpass times. Elements come from CelesTrak and are current, so past tracks need your own TLE
@@ -29,7 +31,8 @@ Checked against the user guide, the 1.9 tutorials, the 2018 and 2025 demos and t
 - No: wind profilers
 - Yes: flythrough. `fly()` goes through places, round one, or along a path, and the Project menu records it as a movie
 - Yes: project files that hold maps, data, windows and notebook. Radar layers keep the sweep on show and granules the channel on show, so changing those after opening needs the original file
-- No: CALIPSO and CloudSat curtains
+- Partly: CALIPSO (feature mask and level 1) and CloudSat (2B-GEOPROF) curtains. The readers follow the published formats and pass tests on files made to match them, but have not been tried on a real file yet
+- Yes: curtains through forecasts and radar scans
 - No: ADT
 
 ## HYDRA2

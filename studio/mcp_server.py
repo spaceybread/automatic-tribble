@@ -109,6 +109,27 @@ def satellite_image(band: Annotated[int, Arg(ge=1, le=16, description="GOES ABI 
 
 
 @tool()
+def himawari_image(band: Annotated[int, Arg(ge=1, le=16, description="Himawari AHI band. 3 visible (daylight only), 7 fire and fog, 8-10 water vapor, 13 clean infrared (day and night)")] = 13, lat: Lat | None = None, lon: Lon | None = None, radius_km: Near = 800, time: Time = None, detail: Literal["quick", "standard", "full"] = "standard", picture: Pic = True):
+    """A Himawari satellite image over Asia, Australia and the western Pacific, live or past, back to 2020. Use satellite_image for the Americas. Brightness temperature in K for bands 7-16, reflectance in percent for 1-6."""
+    from weather import himawari
+    _pair(lat, lon); r = radius_km / 111.2; box = dict(south=max(-90, lat - r), north=min(90, lat + r)) if lat is not None else {}; return _answer(himawari(band, time, detail, **box), picture, lat, lon, radius_km if lat is not None else None)
+
+
+@tool()
+def polar_pass(lat: Lat, lon: Lon, product: Annotated[Literal["night_lights", "microwave", "soundings", "fires", "infrared", "visible"], Arg(description="night_lights shows city lights and moonlit cloud; microwave sees rain through cloud (ATMS 88 GHz); soundings are temperature and moisture profiles; infrared and visible are the sharpest images")] = "night_lights", time: Time = None, satellite: Literal["NOAA 20", "NOAA 21", "SUOMI NPP"] = "NOAA 20", radius_km: Near = 600, picture: Pic = True):
+    """The last pass of a polar weather satellite over a place, live or within a few weeks past. Passes come twice a day and appear about an hour later, so the data can be up to 12 hours old: state its time."""
+    from weather import polar
+    d = polar({"night_lights": "dnb", "microwave": "atms", "infrared": "m15", "visible": "i1"}.get(product, product), lat, lon, time, satellite, **({"day": True} if product == "visible" else {}))
+    if product == "night_lights": a = _answer(d["Radiance"], False, lat, lon, radius_km, moon_lit_percent=_r(d.moon, 3)); from weather.render import map_png; v = d["Night view"]; return a[0], Image(data=map_png(v, _title(v), "gray", (0, 1), lat=lat, lon=lon, radius_km=radius_km, marks=[{"lat": lat, "lon": lon}]), format="png") if picture else None
+    if product == "microwave": return _answer(d["16"], picture, lat, lon, radius_km, note="Cold spots over land or sea are ice in tall storms; the sea itself looks colder than land")
+    if product == "soundings": s = d.sounding(lat, lon); return {"name": s.name, "time": s.time, "levels": len(s.p), "profile": [{"hPa": _r(p, 4), "height_m": _r(z, 4), "temperature_C": _r(t, 3), "dewpoint_C": _r(q, 3)} for p, z, t, q in list(zip(s.p, s.z, s.t, s.td))[::4]], "indices": s.indices}
+    if product == "fires":
+        from pyproj import Geod
+        km = Geod(ellps="WGS84").inv(np.full(len(d), lon), np.full(len(d), lat), d.lon.to_numpy(float), d.lat.to_numpy(float))[2] / 1000 if len(d) else np.zeros(0); q = d[km <= radius_km].assign(km=km[km <= radius_km]).sort_values("power", ascending=False); return {"time": d.time.min().strftime("%Y-%m-%dT%H:%M:%SZ") if len(d) else None, "fires_in_pass": len(d), "within_km": radius_km, "fires_near": len(q), "strongest": [{"lat": _r(r.lat), "lon": _r(r.lon), "power_MW": _r(r.power, 3), "km_away": round(r.km)} for r in q.head(20).itertuples()]}
+    return _answer(d, picture, lat, lon, radius_km)
+
+
+@tool()
 def natural_color_picture(lat: Lat | None = None, lon: Lon | None = None, radius_km: Near = 1500, time: Time = None, satellite: Literal["east", "west"] = "east", area: Literal["conus", "fulldisk", "meso1", "meso2"] = "conus", detail: Literal["quick", "standard", "full"] = "standard"):
     """The Earth as the eye would see it, with clouds from infrared at night. Live or any date since 2018. Good for smoke, dust, snow, storms and eclipses. Picture only; use satellite_image for values."""
     from weather.archive import image

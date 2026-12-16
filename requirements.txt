@@ -11,6 +11,7 @@ nbformat
 netCDF4
 numpy
 pandas
+pyhdf
 pyproj
 scikit-image
 scikit-learn

@@ -49,7 +49,7 @@ def to_grid(field, area, width=1000):
     from scipy.spatial import cKDTree
     s, n, w, e = area; mid, c = np.cos(np.radians((s + n) / 2)), (w + e) / 2; mid = max(mid, 0.2); aspect = (n - s) / max(1e-6, (e - w) * mid); width = int(min(width, 900 / max(aspect, 1e-3))) if aspect > 0.9 else width
     step = (e - w) / width; h = max(2, int(round((n - s) / (step * mid)))); x, y = w + (np.arange(width) + .5) * step, n - (np.arange(h) + .5) * (n - s) / h
-    la, lo = field.lat, (field.lon - c + 180) % 360 - 180; m = 2 * (n - s) / h + 0.2; ok = np.isfinite(la) & np.isfinite(lo) & (la > s - m) & (la < n + m) & (np.abs(lo) < (e - w) / 2 + m / mid)
+    la, lo = field.lat, (field.lon - c + 180) % 360 - 180; m = 2 * (n - s) / h + 0.2; ok = np.isfinite(la) & np.isfinite(lo) & (np.isfinite(field.values) if field.scan else True) & (la > s - m) & (la < n + m) & (np.abs(lo) < (e - w) / 2 + m / mid)
     if not ok.any(): raise ValueError("This data does not cover that area")
     k = mid; t = cKDTree(np.c_[la[ok], lo[ok] * k]); pick = np.random.default_rng(0).integers(0, ok.sum(), 1500); near = t.query(t.data[pick], k=2)[0][:, 1]; reach = max(1.5 * (n - s) / h, 2.5 * float(np.percentile(near, 97)))
     X, Y = np.meshgrid((x - c) * k, y); d, i = t.query(np.c_[Y.ravel(), X.ravel()], distance_upper_bound=reach, workers=-1); return np.append(field.values[ok], np.nan)[i].reshape(h, width)
@@ -189,8 +189,9 @@ def scene(layers, area, width, height, index=0, labels=(), notes=(), outlines=Tr
                     if q[:, 0].max() + turn > w and q[:, 0].min() + turn < e: ax.plot(q[:, 0] + turn, q[:, 1], color=col, lw=d["width"], alpha=a, scalex=False, scaley=False)
                 if d.get("labels") and len(q) > 50 and w < q[len(q) // 2, 0] < e and s < q[len(q) // 2, 1] < n: ax.text(*q[len(q) // 2], f"{c['z']:g}", color=col, fontsize=8, ha="center", clip_on=True)
         elif k == "points":
+            lut = np.frombuffer(base64.b64decode(d["rgb"]), "u1").reshape(256, 3) / 255 if d.get("rgb") else None
             for c in blob(fr["points"]):
-                x, y = near(c["p"][0]), c["p"][1]; col = d["color"] or "#ffd23f"
+                x, y = near(c["p"][0]), c["p"][1]; col = d["color"] or (lut[int(np.clip((c["v"] - d["range"][0]) / (d["range"][1] - d["range"][0]) * 255, 0, 255))] if lut is not None and c["v"] is not None else "#ffd23f")
                 if s < y < n and w < x < e: ax.plot(x, y, "o", color=col, ms=c.get("s", d["size"]), alpha=a); c["t"] and ax.annotate(c["t"], (x, y), (0, 6), textcoords="offset points", color="#fff", fontsize=9, ha="center")
         elif k == "drawing":
             for c in blob(fr["shapes"]): _shape(ax, c, near, (s, n, w, e), width, height, a)
@@ -244,7 +245,7 @@ def save_picture(path, width=1200, height=800, frame=None, panel=None, tilt=None
     if not (50 <= width <= 6000 and 50 <= height <= 6000): raise ValueError("width and height can be 50 to 6000")
     n = max(len(l._s["frames"]) for l in q.layers); area = frame_area(q, width, height); v = q.view or {}; lean = bool(v.get("tilt"))
     def one(i):
-        top = next((l for l in reversed(q.layers) if l._s["visible"] and l._s["kind"] in ("image", "mist", "paths3d") or l._s["visible"] and l._s["kind"] == "solid" and not l._s.get("color")), None); t = next((l._s["frames"][min(i, len(l._s["frames"]) - 1)].get("time") for l in reversed(q.layers) if l._s["visible"] and l._s["frames"][0].get("time")), None); name = next((l.name for l in reversed(q.layers) if l._s["visible"]), "")
+        top = next((l for l in reversed(q.layers) if l._s["visible"] and l._s["kind"] in ("image", "mist", "paths3d", "wall") or l._s["visible"] and l._s["kind"] == "solid" and not l._s.get("color")), None); t = next((l._s["frames"][min(i, len(l._s["frames"]) - 1)].get("time") for l in reversed(q.layers) if l._s["visible"] and l._s["frames"][0].get("time")), None); name = next((l.name for l in reversed(q.layers) if l._s["visible"]), "")
         return scene(q.layers, area, width, height, i, labels=[dict(text=f"{name}{'  ' + t[:16].replace('T', ' ') + ' UTC' if t else ''}", color="#ffffff", size=14)], scale=dict(layer=top, placement="Top", unit=True) if top is not None else None, background="#0b0d0f", tilt=tilt if tilt is not None else v["tilt"] if lean else None, turn=turn if turn is not None else v.get("turn") if lean else None, stretch=q.stretch)
     if end == ".gif" and n > 1 and frame is None:
         fs = [one(i) for i in range(n)]; fs[0].save(p, save_all=True, append_images=fs[1:], duration=250, loop=0)

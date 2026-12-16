@@ -277,7 +277,7 @@ def _granule(l):
     if g is None: return None
     if not hasattr(g, "_desc"):
         g._id_ = f"g{id(g):x}"
-        g._desc = {"id": g._id_, "name": g.name, "axis": g.axis, "coords": [round(float(x), 4) for x in g.coords], "bands": g.bands}
+        g._desc = {"id": g._id_, "name": g.name, "axis": g.axis, "coords": [round(float(x), 4) for x in g.coords], "bands": g.bands, **({"labels": [g.label(i) for i in range(len(g.coords))]} if g.axis == "channel" else {})}
     GRANULES[g._id_] = g
     return g._desc
 
@@ -528,7 +528,7 @@ def plot_spectrum(granule, *places, pixel=None):
     for p in ([None] if pixel is not None else places):
         x, y = granule.spectrum(pixel=pixel) if p is None else granule.spectrum(*p)
         o = np.argsort(x); ls.append({"name": "pixel {}, {}".format(*pixel) if p is None else f"{p[0]:.2f}, {p[1]:.2f}", "x": _n(x[o]), "y": _n(y[o])})
-    _chart({"kind": "line", "title": f"{granule.name} spectrum", "x": "Wavenumber (cm⁻¹)" if granule.axis == "wavenumber" else "Wavelength (µm)", "y": "Brightness temperature (K)" if granule.axis == "wavenumber" else "Value", "lines": ls})
+    _chart({"kind": "line", "title": f"{granule.name} spectrum", "x": {"wavenumber": "Wavenumber (cm⁻¹)", "channel": "Channel"}.get(granule.axis, "Wavelength (µm)"), "y": "Brightness temperature (K)" if granule.axis != "wavelength" else "Value", "lines": ls})
 
 
 def histogram(field, bins=80):

@@ -74,7 +74,7 @@ def test_an_empty_map_does_not_pass_for_a_picture(page):
     with pytest.raises(AssertionError, match="has color"): shows(page, 20, within=3)
 def test_a_loop_plays(page):
     run(page, MAKE + "show([warm(k) for k in range(4)])"); drawn(page); assert page.locator("#ticks button").count() == 4; a = page.text_content("#clock"); page.click("#play"); page.wait_for_function("a => document.querySelector('#clock').textContent != a", arg=a); page.click("#play")
-@pytest.mark.parametrize("code", ["isosurface(ball, 30, color='orange')", "isosurface(ball, 30, color_by=ball, opacity=0.5)", "volume_render(ball, range=(0, 60))", "path3d(np.linspace(38, 42, 30), np.linspace(-98, -92, 30), np.linspace(1, 12, 30), width=12)"])
+@pytest.mark.parametrize("code", ["isosurface(ball, 30, color='orange')", "isosurface(ball, 30, color_by=ball, opacity=0.5)", "volume_render(ball, range=(0, 60))", "path3d(np.linspace(38, 42, 30), np.linspace(-98, -92, 30), np.linspace(1, 12, 30), width=12)", "show_curtain(weather.Curtain(np.linspace(0, 1, 40) * np.ones((60, 1)), np.linspace(38, 42, 60), np.linspace(-98, -92, 60), np.linspace(0, 15, 40)))"])
 @pytest.mark.parametrize("globe", [True, False])
 def test_three_dimensions_are_drawn(page, code, globe):
     if page.evaluate("!!document.querySelector('#opts button[aria-pressed=true]') && document.querySelector('#opts button').getAttribute('aria-pressed') == 'true'") != globe: page.click("text=Globe")

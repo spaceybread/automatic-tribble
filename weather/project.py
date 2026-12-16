@@ -6,7 +6,7 @@ from .engine import RUN
 from .field import Field, _Nav
 
 FORMAT = 1
-KINDS = {"image", "rgb", "contour", "points", "stations", "wind", "drawing", "solid", "mist", "paths3d"}
+KINDS = {"image", "rgb", "contour", "points", "stations", "wind", "drawing", "wall", "solid", "mist", "paths3d"}
 MOST = 8 << 30          # bytes of data one project may unpack to
 _HASH = re.compile(r"[0-9a-f]{24}")
 _KEEP = ("product", "style", "tilt", "variable", "time")

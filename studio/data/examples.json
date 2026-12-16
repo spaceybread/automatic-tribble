@@ -144,6 +144,18 @@
   "code": "g = gfs()\ndamp = g.volume('Relative_humidity_isobaric', south=20, north=60, west=-135, east=-60)\nisosurface(damp, 92, color='#f4f7fa', opacity=0.8, smooth=0.6, name='Nearly saturated air')"
  },
  {
+  "group": "In three dimensions",
+  "name": "A slice through a tornadic storm",
+  "about": "The Moore storm of 20 May 2013, with a slice standing through its core.",
+  "code": "scan = radar('KTLX', '2013-05-20 20:17')\nshow(scan)\nshow_curtain(scan.curtain((35.15, -97.95), (35.45, -97.40)))\nlook(35.3, -97.65, zoom=8.6, tilt=62, turn=-35)"
+ },
+ {
+  "group": "In three dimensions",
+  "name": "The jet stream in a curtain",
+  "about": "West wind through the middle of North America, from the ground to 16 km.",
+  "code": "g = gfs()\nshow_curtain(g.curtain('u-component_of_wind_isobaric', (62, -95), (18, -95)), cmap='RdBu_r', range=(-60, 60))\nlook(40, -95, zoom=3, tilt=58, turn=-55)"
+ },
+ {
   "group": "Classics",
   "name": "Real-time infrared",
   "about": "Storm zone infrared with the ABI temperature colors",
@@ -370,5 +382,41 @@
   "name": "Ten days for one city",
   "about": "The temperature in Madison, Wisconsin, in 31 forecasts.",
   "code": "points(43.07, -89.4, text='Madison')\nplot_plume(43.07, -89.4, hours=240, step=24, unit='degC')"
+ },
+ {
+  "group": "More satellites",
+  "name": "Lights at night",
+  "about": "City lights and moonlit clouds around Chicago, from the last night pass of NOAA-20.",
+  "code": "night = polar('dnb', 41, -88)\nshow(night['Night view'], cmap='gray', range=(0, 1))\nlook(41.5, -88, zoom=4.6)"
+ },
+ {
+  "group": "More satellites",
+  "name": "Typhoon Nanmadol",
+  "about": "Himawari's sharpest visible band, as the typhoon reached Japan in September 2022.",
+  "code": "show(himawari(3, '2022-09-18 03:00', south=22, north=38), cmap='gray', range=(0, 90))\nlook(30.5, 131, zoom=5)"
+ },
+ {
+  "group": "More satellites",
+  "name": "Asia from space",
+  "about": "Himawari's full view of the Earth in infrared, now.",
+  "code": "show(himawari(13, detail='quick'))\nlook(10, 135, zoom=1.6)"
+ },
+ {
+  "group": "More satellites",
+  "name": "Rain through the clouds",
+  "about": "Microwaves pass through thin cloud. Land is warm, sea is cold, and deep storms show as cold spots.",
+  "code": "pass_ = polar('atms', 28, -88)\nshow(pass_['16'])"
+ },
+ {
+  "group": "More satellites",
+  "name": "A sounding from space",
+  "about": "Temperature and moisture measured by satellite over Oklahoma, with no balloon.",
+  "code": "pass_ = polar('nucaps', 35, -97)\nshow(pass_.get('Temperature', 500))\nplot_skewt(pass_.sounding(35, -97))"
+ },
+ {
+  "group": "More satellites",
+  "name": "Fires in Africa",
+  "about": "Every fire seen by one pass, sized by its heat.",
+  "code": "show_fires(polar('fires', 5, 22, minutes=6))"
  }
 ]
