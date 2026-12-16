@@ -7,7 +7,8 @@ export const get=async(p,o={})=>{const r=await fetch('/api/'+p,{...o,headers:{'X
 const blobs=new Map();export const blob=h=>{if(!blobs.has(h))blobs.set(h,fetch('/api/blob/'+h,{headers:{'X-Token':token}}).then(r=>{if(!r.ok){blobs.delete(h);throw Error('Image data is missing')}return r.arrayBuffer()}));return blobs.get(h)};
 export const keepBlobs=s=>{for(const k of blobs.keys())if(!s.has(k))blobs.delete(k)};
 const raw=o=>{if(ws?.readyState!=1)throw Error('Python is not connected yet');ws.send(JSON.stringify(o))};
-const deliver=(j,m)=>{if(m.kind=='execute_reply'||m.kind=='complete_reply'){jobs.delete(m.id);j.done(m.content)}else if(m.kind!='status'&&m.kind!='execute_input')j.on?.(m)};
+// printed text can arrive after the reply, so a job ends only when Python has also said it is idle again
+const deliver=(j,m)=>{if(m.kind=='execute_reply'||m.kind=='complete_reply')j.reply=m.content;else if(m.kind=='status')j.idle||=m.content.execution_state=='idle';else if(m.kind!='execute_input')j.on?.(m);if(j.reply&&(j.idle||m.kind=='complete_reply')){jobs.delete(m.id);j.done(j.reply)}};
 /** Runs Python. `on` receives outputs as they arrive; the promise settles when it finishes. */
 export const run=(code,{on,history=true}={})=>new Promise((done,fail)=>{const r=++ref;waiting.set(r,{on,done});try{raw({op:'run',code,ref:r,history})}catch(e){waiting.delete(r);fail(e)}});
 export const complete=(code,pos)=>new Promise((done,fail)=>{const r=++ref;waiting.set(r,{done});try{raw({op:'complete',code,pos,ref:r})}catch(e){waiting.delete(r);fail(e)}});

@@ -43,3 +43,7 @@ def test_finding_stations(): assert {s["state"] for s in call("find_station", ki
 def test_map_keeps_the_date_line_together():
     from weather import render
     la, lo = np.meshgrid(np.linspace(10, 0, 50), np.linspace(170, 190, 50), indexing="ij"); s, n, w, e = render.view(Field(np.ones((50, 50)), la, lo)); assert e - w < 22 and np.isfinite(render.to_grid(Field(np.ones((50, 50)), la, lo), (s, n, w, e), 100)).mean() > .95
+def test_old_work_is_converted_not_run(tmp_path):
+    (tmp_path / "a.py").write_text("import os\nos.remove('/nope')\nprint 1/2\n"); d = call("convert_old_work", path=str(tmp_path / "a.py"))[1]; assert d["kind"] == "script" and "div(1, 2)" in d["python"]
+    from test_bundle import choice, lst, make, obj
+    d = call("convert_old_work", path=str(make(tmp_path, [obj("ColorPlanViewControl", DataChoices=lst(choice("Temperature_isobaric")))])))[1]; assert d["kind"] == "bundle" and "Best" in d["python"] and d["not_carried_over"]

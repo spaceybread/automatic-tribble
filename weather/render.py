@@ -115,3 +115,57 @@ def _skewt(s):
     if s["barbs"]: b = np.array(s["barbs"], float); b = b[b[:, 0] >= 100]; ax.barbs(np.full(len(b), 47), Y(b[:, 0]), b[:, 1], b[:, 2], length=6, color="#fff", lw=.8)
     for i, (k, v) in enumerate(s["table"]): f.text(.71, .9 - i * .035, k, color="#c8d0d4", fontsize=9); f.text(.985, .9 - i * .035, str(v), color="#fff", fontsize=9, ha="right", weight="bold")
     return _png(f)
+
+
+def scene(layers, area, width, height, index=0, labels=(), notes=(), outlines=True, scale=None, background="#000000"):
+    """One map as a picture, drawn from its layers: images, color pictures, contours, points and wind. Returns a PIL image."""
+    import json
+    from PIL import Image
+    from .session import BLOBS
+    s, n, w, e = area; f = _figure(width, height); f.set_facecolor(background); ax = f.add_axes([0, 0, 1, 1]); ax.set_facecolor(background); ax.axis("off"); blob = lambda h: json.loads((BLOBS / h).read_bytes()); mid = (w + e) / 2; near = lambda x: x + 360 * np.round((mid - x) / 360)
+    for l in layers:
+        d = l._s
+        if not d["visible"]: continue
+        k = d["kind"]; fr = d["frames"][min(index, len(d["frames"]) - 1)]; a = d["opacity"]
+        if k in ("image", "rgb"):
+            sets = l.fields
+            try:
+                if k == "image":
+                    v = to_grid(sets[min(index, len(sets) - 1)], (s, n, w, e), width); h = d.get("hide"); v = v if h is None else np.where(v < h, np.nan, v); lo, hi = d["range"]; lut = np.frombuffer(base64.b64decode(d["rgb"]), "u1").reshape(256, 3); p = np.zeros((*v.shape, 4), "u1"); p[..., :3] = lut[np.clip(np.nan_to_num((v - lo) / (hi - lo)) * 256, 0, 255).astype(int)]; p[..., 3] = np.isfinite(v) * 255
+                else:
+                    base = sets[min(index, len(sets) - 1)]; c = [np.fromfile(BLOBS / h, "<f4").reshape(fr["ny"], fr["nx"]) for h in fr["values"]]; q = fr["step"]; from .field import Field
+                    g = [to_grid(Field(np.where(x < -1e29, np.nan, x), base.lat[::q, ::q], base.lon[::q, ::q]), (s, n, w, e), width) for x in c]; p = np.zeros((*g[0].shape, 4), "u1")
+                    for i, (x, (lo, hi)) in enumerate(zip(g, d["ranges"])): p[..., i] = np.nan_to_num(np.clip((x - lo) / (hi - lo), 0, 1) ** (1 / d.get("gamma", 1))) * 255
+                    p[..., 3] = np.isfinite(np.stack(g)).all(0) * 255
+                ax.imshow(p, extent=(w, e, s, n), aspect="auto", interpolation="nearest", alpha=a)
+            except ValueError as x:
+                if "cover" not in str(x): raise
+        elif k == "contour":
+            lut = np.frombuffer(base64.b64decode(d["rgb"]), "u1").reshape(256, 3) / 255 if d.get("rgb") else None
+            for c in blob(fr["lines"]):
+                q = np.array(c["xy"], float); q[:, 0] = near(q[:, 0]); col = d["color"] or (lut[int(np.clip((c["z"] - d["range"][0]) / (d["range"][1] - d["range"][0]) * 255, 0, 255))] if lut is not None else "#fff"); ax.plot(q[:, 0], q[:, 1], color=col, lw=d["width"], alpha=a)
+                if d.get("labels") and len(q) > 50 and w < q[len(q) // 2, 0] < e and s < q[len(q) // 2, 1] < n: ax.text(*q[len(q) // 2], f"{c['z']:g}", color=col, fontsize=8, ha="center", clip_on=True)
+        elif k == "points":
+            for c in blob(fr["points"]):
+                x, y = near(c["p"][0]), c["p"][1]; col = d["color"] or "#ffd23f"
+                if s < y < n and w < x < e: ax.plot(x, y, "o", color=col, ms=c.get("s", d["size"]), alpha=a); c["t"] and ax.annotate(c["t"], (x, y), (0, 6), textcoords="offset points", color="#fff", fontsize=9, ha="center")
+        elif k == "stations":
+            used = set()
+            for c in blob(fr["points"]):
+                x, y = near(c["p"][0]), c["p"][1]; q = int((x - w) / (e - w) * width / 44), int((y - s) / (n - s) * height / 34)
+                if not (s < y < n and w < x < e) or q in used: continue
+                used.add(q); ax.plot(x, y, "o", mfc="none", mec="#fff", ms=5); c["t"] is not None and ax.annotate(str(c["t"]), (x, y), (-6, 4), textcoords="offset points", color="#ff9a8a", fontsize=8, ha="right"); c["d"] is not None and ax.annotate(str(c["d"]), (x, y), (-6, -10), textcoords="offset points", color="#7fe08f", fontsize=8, ha="right")
+        elif k == "wind":
+            uv = np.fromfile(BLOBS / fr["uv"], "<f4").reshape(fr["h"], fr["w"], 2); X, Y = near(np.linspace(fr["west"], fr["east"], fr["w"])), np.linspace(fr["north"], fr["south"], fr["h"]); X, Y = np.meshgrid(X, Y); m = (X > w) & (X < e) & (Y > s) & (Y < n) & (uv[..., 0] > -1e29); q = max(1, int(np.sqrt(m.sum() / 500))); g = np.zeros_like(m); g[::q, ::q] = True; m &= g; c = 1 if "kt" in str(d["unit"]) or "knot" in str(d["unit"]) else 1.943844; ax.barbs(X[m], Y[m], uv[..., 0][m] * c, uv[..., 1][m] * c, length=5, lw=.7, color=d["color"] or "#fff")
+        else: import sys; print(f"Note: {d['name']} is a 3-D layer, which is not part of saved pictures yet. Use Export image in the browser", file=sys.stderr)
+    if outlines: _outlines(ax, area)
+    ax.set_xlim(w, e); ax.set_ylim(s, n)
+    for q in notes:
+        kw = dict(color=q["color"], fontsize=q["size"] * .75, weight="bold" if q["bold"] else "normal", ha="center", va="center", bbox=dict(facecolor=q["back"], edgecolor="none", pad=2) if q["back"] else None)
+        if q["lat"] is not None: ax.text(near(q["lon"]), q["lat"], q["text"], clip_on=True, **kw)
+        else: f.text(q["element"] / width, 1 - q["line"] / height, q["text"], **kw)
+    for i, q in enumerate(reversed(list(labels))): f.text(.5, (6 + i * 18) / height, q["text"], color=q["color"], fontsize=q["size"] * .8, ha="center", va="bottom")
+    if scale:
+        l = scale["layer"]; lo, hi = l.range; up = str(scale.get("placement", "Top")).lower(); pos = {"top": [.2, .95, .6, .025], "bottom": [.2, .09, .6, .025], "left": [.02, .2, .02, .6], "right": [.9, .2, .02, .6]}.get(up, [.2, .95, .6, .025]); b = f.add_axes(pos); side = up in ("left", "right"); g = np.linspace(0, 1, 256); b.imshow(g[:, None] if side else g[None], cmap=_cmap(l._s["rgb"]), aspect="auto", origin="lower", extent=(0, 1, lo, hi) if side else (lo, hi, 0, 1)); col = scale.get("color") or "#fff"; b.tick_params(colors=col, labelsize=(scale.get("size") or 10) * .75, length=3); (b.set_xticks if side else b.set_yticks)([]); side and b.yaxis.tick_right()
+        if scale.get("unit") and l.field is not None and l.field.unit: b.set_title(l.field.unit, fontsize=8, color=col, pad=2)
+    b = io.BytesIO(); f.savefig(b, format="png", facecolor=background); b.seek(0); return Image.open(b).convert("RGB")

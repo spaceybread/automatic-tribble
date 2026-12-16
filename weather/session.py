@@ -25,6 +25,15 @@ def _blob(a):
     return h
 
 
+def color_table(name, colors):
+    """Adds a color table under a name, from a list of colors such as '#ff8800' or (r, g, b) rows. Use the name as cmap afterwards."""
+    from matplotlib.colors import to_rgb
+    a = np.array([to_rgb(c) if isinstance(c, str) else np.asarray(c, float)[:3] for c in colors]); a = a / 255 if a.max() > 1 else a
+    if len(a) < 2: raise ValueError("A color table needs at least two colors")
+    i = (np.arange(256) * len(a)) // 256 if len(a) <= 64 else np.linspace(0, len(a) - 1, 256).round().astype(int)
+    TABLES[name] = {"name": name, "cat": "Yours", "rgb": base64.b64encode((a[i] * 255).round().astype("u1").tobytes()).decode()}; return name
+
+
 def cmaps(search=""):
     """Names of the color tables, built in and matplotlib's."""
     import matplotlib
@@ -185,6 +194,22 @@ class Layer:
         if not same:
             c, r = _style(f, None, None); self._s["cmap"], self._s["rgb"] = _table(c); self._s["range"] = r
         _publish()
+    @property
+    def stretch(self):
+        """For 3-D layers: how many times taller than real life this map draws them. None picks a good value."""
+        return self.panel.stretch
+    @stretch.setter
+    def stretch(self, v): self.panel.stretch = None if v is None else float(v); _publish()
+    @property
+    def density(self): return self._s.get("density")
+    @density.setter
+    def density(self, v): self._set("density", float(max(0, v)))
+    @property
+    def color(self): return self._s.get("color")
+    @color.setter
+    def color(self, c):
+        from .solid import _hex
+        self._set("color", None if c is None else _hex(c))
     def save(self, path):
         """Writes this layer to a file: .kmz for Google Earth (loops keep their times), or .nc for the data itself."""
         from .export import save
@@ -198,7 +223,7 @@ class Layer:
 
 class Panel:
     _n = 0
-    def __init__(self): Panel._n += 1; self.id, self.layers, self.view = f"p{Panel._n}", [], None
+    def __init__(self): Panel._n += 1; self.id, self.layers, self.view, self.stretch, self.flight = f"p{Panel._n}", [], None, None, None
     def __getitem__(self, name):
         for l in reversed(self.layers):
             if l.name == name or l.id == name: return l
@@ -247,7 +272,7 @@ def state():
             if r is not None: d["radar"] = {"site": r.site, "products": r.products, "tilts": r.tilts(l.product), "product": l.product, "tilt": l.tilt}
             if l.field is not None and "grid" in l.field.meta: d["grid"] = len(l.field.meta["grid"].variables[l.field.meta["variable"]]["levels"]) > 1
             ls.append(d)
-        out.append({"id": p.id, "layers": ls, "view": p.view})
+        out.append({"id": p.id, "layers": ls, "view": p.view, "stretch": p.stretch, "flight": p.flight})
     return {"panels": out, "active": S["active"].id if S["active"] else None, "granules": gs}
 
 
@@ -268,6 +293,46 @@ def new_map():
 def clear():
     """Removes every map."""
     panels.clear(); S["active"] = None; _publish()
+
+
+def look_box(south, north, west, east):
+    """Points the active map at an area."""
+    if not (-90 <= south < north <= 90): raise ValueError("south needs to be less than north, both from -90 to 90")
+    if east <= west: east += 360
+    p = _target(False); p.view = {"n": (p.view or {"n": 0})["n"] + 1, "box": [float(west), float(east), float(south), float(north)]}; _publish()
+
+
+def outlines(shapes, color=None, values=None, cmap="turbo", range=None, width=2, name="Shapes", unit=None, new=False):
+    """Draws shapes from GeoJSON: a file, a web address, or the parsed dict. values names a property to color them by."""
+    if not isinstance(shapes, dict):
+        s = str(shapes)
+        if "://" in s:
+            from .obs import _get
+            t = _get(s).decode("utf-8", "replace")
+        else: t = Path(s).expanduser().read_text(errors="replace")
+        shapes = json.loads(t)
+    out, vs = [], []
+    def rings(g):
+        t, c = (g or {}).get("type"), (g or {}).get("coordinates") or []
+        return [c] if t == "LineString" else c if t in ("Polygon", "MultiLineString") else [r for q in c for r in q] if t == "MultiPolygon" else [r for q in g.get("geometries", []) for r in rings(q)] if t == "GeometryCollection" else []
+    def prop(f):
+        for k in (f.get("properties") or {}, *((m for m in (f.get("models") or {}).values() if isinstance(m, dict)))):
+            for a, b in k.items():
+                if a.lower() == str(values).lower():
+                    try: return float(str(b).rstrip("% "))
+                    except ValueError: pass
+        return None
+    for f in shapes.get("features", [shapes]):
+        v = prop(f) if values else None
+        for r in rings(f.get("geometry", f)):
+            q = np.asarray([p[:2] for p in r], float)
+            if len(q) > 1:
+                for part in _cut(q[:, 1], q[:, 0]): out.append({**part, "z": v if v is not None else 0})
+                vs.append(v)
+    if not out: raise ValueError("There are no shapes in that file")
+    ok = [v for v in vs if v is not None]; xy = np.concatenate([p["xy"] for p in out]); s = {"kind": "contour", "name": name, "unit": unit, "color": color or (None if ok else "#ffd23f"), "width": float(width), "labels": False, "bounds": _bounds(xy[:, 1], xy[:, 0]), "frames": [{"time": None, "lines": _blob(np.frombuffer(json.dumps(out).encode(), "u1"))}]}
+    if s["color"] is None: s["cmap"], s["rgb"] = _table(cmap); r = range or (min(ok), max(ok)); s["range"] = [float(r[0]), float(r[1]) if r[1] > r[0] else float(r[0]) + 1]
+    return _add(s, None, new, name)
 
 
 def look(lat, lon, zoom=4, tilt=0, turn=0):
@@ -336,14 +401,14 @@ def contour(field, levels=10, color=None, cmap=None, width=1.4, name=None, label
     if lv is None:
         from matplotlib.ticker import MaxNLocator
         lv = MaxNLocator(int(levels)).tick_values(*np.nanpercentile(v, [1, 99]))
-    gen = contourpy.contour_generator(z=np.ma.masked_invalid(v)); la, lo = f.lat[::k, ::k], f.lon[::k, ::k]
+    gen = contourpy.contour_generator(z=np.ma.masked_invalid(v)); la, lo = f.lat[::k, ::k], f.lon[::k, ::k]; ok = np.isfinite(lo); lo = np.where(ok, np.degrees(np.unwrap(np.radians(np.where(ok, lo, 0)), axis=1)), np.nan) if ok.all() else lo     # no jump where longitudes start again
     from scipy.ndimage import map_coordinates
     feats = []
     for z in lv:
         for ln in gen.lines(float(z)):
             if len(ln) < 6: continue
             c = [ln[:, 1], ln[:, 0]]; y = map_coordinates(la, c, order=1, mode="nearest"); x = map_coordinates(lo, c, order=1, mode="nearest"); ok = np.isfinite(x) & np.isfinite(y)
-            if ok.sum() > 1: feats.append({"z": float(z), "xy": np.round(np.c_[x[ok], y[ok]], 4).tolist()})
+            if ok.sum() > 1: feats += [{**p, "z": float(z)} for p in _cut(y[ok], x[ok])]
     s = {"kind": "contour", "name": name or f"{f.name} contours", "unit": f.unit, "range": [float(lv.min()), float(lv.max())], "color": color, "width": float(width), "labels": bool(labels), "frames": [{"time": f.time, "lines": _blob(np.frombuffer(json.dumps(feats).encode(), "u1"))}]}
     if color is None: s["cmap"], s["rgb"] = _table(cmap or "viridis"); s["range"] = s["range"] if lv.max() > lv.min() else [lv.min() - 1, lv.max() + 1]
     return _add(s, [f], new, name)

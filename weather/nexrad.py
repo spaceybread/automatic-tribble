@@ -154,6 +154,11 @@ class RadarVolume:
         v = _between(V, H, s.ravel(), np.array([float(height)]))[0].reshape(s.shape); v[s > size] = np.nan
         return Field(v, name=f"{self.site} {PRODUCTS[p][1].lower()} at {height:g} km", unit=PRODUCTS[p][2], time=self.time, nav=nav, meta={"style": p})
 
+    def volume(self, product="reflectivity", size=120, step=1.0, top=18.0):
+        """The scan on an even 3-D grid, for isosurface() and volume_render(). size, step and top are in km."""
+        from .solid import radar_volume
+        return radar_volume(self, product, size, step, top)
+
     def slice(self, start, end, product="reflectivity", top=18.0, n=420, levels=150):
         """A vertical slice between two (lat, lon) points: distance (km), height (km above sea level), values."""
         from pyproj import Geod

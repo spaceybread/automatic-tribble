@@ -1,5 +1,7 @@
 # Weather Studio
 
+[![Tests](https://github.com/spaceybread/automatic-tribble/actions/workflows/ci.yml/badge.svg)](https://github.com/spaceybread/automatic-tribble/actions/workflows/ci.yml)
+
 Satellites, radar, forecasts and observations on a modern map, with ordinary Python behind every button.
 
 Weather Studio sits on top of [McIDAS-V](https://www.ssec.wisc.edu/mcidas/software/v/), from the Space Science and Engineering Center at the University of Wisconsin-Madison, which reads, calibrates and navigates much of the data. The maps, interface and scripting are its own. It is not an official McIDAS-V release.
@@ -10,6 +12,8 @@ Weather Studio sits on top of [McIDAS-V](https://www.ssec.wisc.edu/mcidas/softwa
 
        git clone https://github.com/mcidasv/mcidasv.git ../mcidasv
        (cd ../mcidasv && ant jar)
+
+   If it stops with errors about `javafx`, Ant is using another Java. Point `JAVA_HOME` at the JDK FX and run it again.
 
 3. Set up and start Studio.
 
@@ -48,6 +52,38 @@ Every map, tool and chart is a window. Drag a tab to dock it on any side, or hol
 
 A `Field` is a numpy-like array that knows its latitude, longitude, unit and time.
 
+## Coming from McIDAS-V
+**Bundles** (`.mcv`, `.mcvz`, `.xidv`, `.zidv`) open from *Open a file*, or from Python:
+
+```python
+open_bundle('storm.mcv')                  # one map for every panel
+print(bundle_to_python('storm.mcv'))      # the same thing as Python, to keep and change
+```
+
+Data packed in the bundle is used. Forecasts and radar scans that servers have since deleted are replaced by the latest run, or fetched from the public radar archive. Anything that cannot be carried over is listed, and the rest still opens. Nothing inside a bundle is ever run.
+
+**Jython scripts** run as they are, Python 2 and all:
+
+```python
+run_script('old_script.py')
+print(convert_script('old_script.py'))    # the same script in Python 3
+from weather.classic import *             # or use the old names in new code
+```
+
+`loadADDEImage`, `loadGrid`, `loadJPSSImage`, `buildWindow`, `createLayer`, `setEnhancement`, `setProjection`, `annotate`, `captureImage`, `writeMovie` and about 130 more work, and so do the ABI, AHI, MSG and MODIS formulas from your own McIDAS-V build. Settings with no counterpart are skipped with a note. Scripts that call Java classes directly need those lines rewritten, apart from a few common ones.
+
+## Three dimensions
+```python
+storm = radar('KTLX', '2013-05-31 23:22')
+volume_render(storm)                                  # the storm as see-through mist
+isosurface(storm, 50)                                 # the surface where it reaches 50 dBZ
+box = dict(south=20, north=60, west=-130, east=-60)
+wind3d = np.hypot(*(gfs().volume(f'{c}-component_of_wind_isobaric', **box) for c in 'uv'))
+isosurface(wind3d, 50, color='orange')                # the jet stream
+show_paths(trajectories(gfs(), (43, -89), level=500, hours=48))   # where the air goes
+fly(around=(40, -95))                                 # and a flight round it
+```
+
 ## For AI agents (MCP)
 Agents can fetch data and results directly, with no browser and without Studio running. Run `./setup.sh` once, then point the agent at `mcp.sh`.
 
@@ -63,7 +99,7 @@ Most other clients take this in their settings:
 
 Then ask things like "how cold are the cloud tops near Madison?", "show me the radar over Moore on 20 May 2013 at 20:17 UTC", "when does NOAA 20 pass over tonight?" or "save the 11 minus 12 micron difference as netCDF".
 
-There are 18 tools: satellite images, radar scans and slices, soundings, airport reports, forecast maps, series and sections, satellite passes, and files on your computer. Each answers with numbers and usually a picture. Image results get an id, so the agent can sample, subtract, redraw or save them later. Saved files go to `exports/` and never overwrite. The agent can open any data file you can.
+There are 19 tools: satellite images, radar scans and slices, soundings, airport reports, forecast maps, series and sections, satellite passes, files on your computer, and old bundles and scripts. Each answers with numbers and usually a picture. Image results get an id, so the agent can sample, subtract, redraw or save them later. Saved files go to `exports/` and never overwrite. The agent can open any data file you can.
 
 Agents cannot run code through this unless you add `--allow-python` after `mcp.sh`, which lets them run any Python on your computer.
 
@@ -71,7 +107,7 @@ Agents cannot run code through this unless you add `--allow-python` after `mcp.s
 - `engine/` McIDAS-V's data layer as a small headless Java service. It loads none of McIDAS-V's interface.
 - `weather/` the Python library: readers, `Field`, `show()` and friends.
 - `studio/` the local server and kernel, and the agent tools in `mcp_server.py`. `web/` the page.
-- `tests/` run `./.venv/bin/python -m pytest`, and `tests/run_examples.py` for the gallery.
+- `tests/` run `./.venv/bin/pip install -r requirements-dev.txt` once, then `./.venv/bin/python -m pytest --cov`. `tests/run_examples.py` runs the gallery. GitHub runs the tests on every push, on Linux and macOS, in a real browser and against a fresh McIDAS-V build. They fail if less than 70% of the Python is covered.
 - `web/src/thumbs/` gallery pictures, one per example, named after it.
 - `COVERAGE.md` which documented McIDAS-V workflows can be reproduced.
 

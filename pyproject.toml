@@ -1,2 +1,12 @@
 [tool.pytest.ini_options]
-pythonpath = ["."]
+pythonpath = [".", "tests"]
+testpaths = ["tests"]
+filterwarnings = ["ignore:Setting the shape on a NumPy array:DeprecationWarning", "ignore:Using `httpx`", "ignore:lib2to3 package"]
+
+[tool.coverage.run]
+source = ["weather", "studio"]
+branch = false
+
+[tool.coverage.report]
+fail_under = 70
+exclude_also = ["if __name__ == .__main__.:"]

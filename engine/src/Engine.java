@@ -102,7 +102,39 @@ public class Engine {
     return m;
   }
 
+  /** What an image's directory says about it. */
+  static ObjectNode directory(edu.wisc.ssec.mcidas.AreaDirectory d) {
+    ObjectNode r = J.createObjectNode();
+    ArrayNode b = r.putArray("bands"); if (d.getBands() != null) for (int x : d.getBands()) b.add(x);
+    ArrayNode k = r.putArray("directory-block"); for (int x : d.getDirectoryBlock()) k.add(x);
+    ArrayNode c = r.putArray("calinfo"); if (d.getCalInfo() != null && d.getCalInfo().length > 0 && d.getCalInfo()[0] != null) for (Object x : d.getCalInfo()[0]) c.add(String.valueOf(x));
+    r.put("calibration-scale-factor", d.getCalibrationScaleFactor()).put("calibration-type", String.valueOf(d.getCalibrationType())).put("calibration-unit-name", d.getCalibrationUnitName());
+    r.put("center-latitude", d.getCenterLatitude()).put("center-latitude-resolution", d.getCenterLatitudeResolution()).put("center-longitude", d.getCenterLongitude()).put("center-longitude-resolution", d.getCenterLongitudeResolution());
+    r.put("elements", d.getElements()).put("lines", d.getLines()).put("memo-field", String.valueOf(d.getMemoField()).trim()).put("band-count", d.getNumberOfBands()).put("sensor-id", d.getSensorID()).put("sensor-type", String.valueOf(d.getSensorType())).put("source-type", String.valueOf(d.getSourceType()).trim());
+    if (d.getNominalTime() != null) r.put("nominal-time", d.getNominalTime().toInstant().toString());
+    if (d.getStartTime() != null) r.put("start-time", d.getStartTime().toInstant().toString());
+    return r;
+  }
+
+  /** The images an ADDE dataset holds, without fetching them. */
+  static Object images(JsonNode a) throws Exception {
+    StringBuilder u = new StringBuilder(adde(a, "imagedirectory")).append("?&PORT=112&COMPRESS=gzip&USER=").append(a.path("user").asText("idv")).append("&PROJ=").append(a.path("proj").asText("0"))
+      .append("&VERSION=1&DEBUG=false&TRACE=0&GROUP=").append(a.get("dataset").asText()).append("&DESCRIPTOR=").append(a.get("descriptor").asText());
+    for (String k : new String[]{"band", "day", "time"}) if (a.hasNonNull(k)) u.append("&").append(k.toUpperCase()).append("=").append(a.get(k).asText());
+    if (a.hasNonNull("position")) u.append("&POS=").append(a.get("position").asText());
+    ArrayNode r = J.createArrayNode();
+    for (edu.wisc.ssec.mcidas.AreaDirectory[] row : new edu.wisc.ssec.mcidas.AreaDirectoryList(u.toString()).getSortedDirs()) for (edu.wisc.ssec.mcidas.AreaDirectory d : row) r.add(directory(d));
+    return r;
+  }
+
   static Object image(JsonNode a) throws Exception {
+    if (a.hasNonNull("file")) {            // an AREA file on this computer
+      visad.data.mcidas.AreaAdapter ad = a.hasNonNull("unit") || a.hasNonNull("band") ? new visad.data.mcidas.AreaAdapter(a.get("file").asText(), 0, 0, 0, 0, a.path("band").asInt(0)) : new visad.data.mcidas.AreaAdapter(a.get("file").asText());
+      ObjectNode r = field(flat(ad.getData()));
+      r.put("time", ad.getAreaDirectory().getNominalTime().toInstant().toString());
+      r.set("directory", directory(ad.getAreaDirectory()));
+      return r;
+    }
     StringBuilder u = new StringBuilder(adde(a, "imagedata")).append("?&PORT=112&COMPRESS=gzip&USER=").append(a.path("user").asText("idv")).append("&PROJ=").append(a.path("proj").asText("0"))
       .append("&VERSION=1&DEBUG=false&TRACE=0&GROUP=").append(a.get("dataset").asText()).append("&DESCRIPTOR=").append(a.get("descriptor").asText());
     for (String k : new String[]{"band", "unit", "day", "time", "latlon", "linele", "place", "id"}) if (a.hasNonNull(k)) u.append("&").append(k.toUpperCase()).append("=").append(a.get(k).asText());
@@ -112,6 +144,7 @@ public class Engine {
     ObjectNode r = field(flat(ad.getData()));
     edu.wisc.ssec.mcidas.AreaDirectory d = ad.getAreaDirectory();
     r.put("time", d.getNominalTime().toInstant().toString()).put("sensor", d.getSensorType()).put("sensorId", d.getSensorID());
+    r.set("directory", directory(d));
     return r;
   }
 
@@ -343,7 +376,7 @@ public class Engine {
     out = Paths.get(argv[1]);
     Files.createDirectories(out);
     byte[] token = System.getenv("STUDIO_TOKEN").getBytes();
-    ops.put("ping", a -> "ok"); ops.put("nav", Engine::nav); ops.put("datasets", Engine::datasets); ops.put("image", Engine::image);
+    ops.put("ping", a -> "ok"); ops.put("nav", Engine::nav); ops.put("datasets", Engine::datasets); ops.put("image", Engine::image); ops.put("images", Engine::images);
     ops.put("hydra_open", Engine::hydraOpen); ops.put("hydra_channels", Engine::hydraChannels); ops.put("hydra_image", Engine::hydraImage); ops.put("hydra_spectra", Engine::hydraSpectra);
     ops.put("grid_open", Engine::gridOpen); ops.put("grid_get", Engine::gridGet); ops.put("grid_cube", Engine::gridCube); ops.put("release", Engine::release);
     HttpServer s = HttpServer.create(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 0);

@@ -11,7 +11,7 @@ from starlette.staticfiles import StaticFiles
 from starlette.websockets import WebSocketDisconnect
 
 ROOT = Path(__file__).resolve().parent.parent
-RUN = ROOT / ".run"
+RUN = Path(os.environ.get("STUDIO_RUN", ROOT / ".run"))
 PORT = int(os.environ.get("STUDIO_PORT", 8780))
 BOOKS = Path(os.environ.get("STUDIO_NOTEBOOKS", ROOT / "notebooks"))
 SESSION = "application/vnd.weather.session+json"
@@ -20,7 +20,7 @@ EMPTY = {"panels": [], "active": None, "granules": {}}
 
 
 def token():
-    p = RUN / "token"; RUN.mkdir(exist_ok=True)
+    p = RUN / "token"; RUN.mkdir(parents=True, exist_ok=True)
     if not p.exists():
         fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600); os.write(fd, secrets.token_hex(16).encode()); os.close(fd)
     return p.read_text().strip()

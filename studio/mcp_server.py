@@ -313,6 +313,15 @@ def file_spectrum(path: str, lat: Lat, lon: Lon, low: Annotated[float | None, Ar
 STATES = {x[:-3].lower(): x[-2:] for x in "Alabama AL,Alaska AK,Arizona AZ,Arkansas AR,California CA,Colorado CO,Connecticut CT,Delaware DE,Florida FL,Georgia GA,Hawaii HI,Idaho ID,Illinois IL,Indiana IN,Iowa IA,Kansas KS,Kentucky KY,Louisiana LA,Maine ME,Maryland MD,Massachusetts MA,Michigan MI,Minnesota MN,Mississippi MS,Missouri MO,Montana MT,Nebraska NE,Nevada NV,New Hampshire NH,New Jersey NJ,New Mexico NM,New York NY,North Carolina NC,North Dakota ND,Ohio OH,Oklahoma OK,Oregon OR,Pennsylvania PA,Rhode Island RI,South Carolina SC,South Dakota SD,Tennessee TN,Texas TX,Utah UT,Vermont VT,Virginia VA,Washington WA,West Virginia WV,Wisconsin WI,Wyoming WY,Puerto Rico PR".split(",")}
 
 
+@tool(ToolAnnotations(read_only_hint=True, open_world_hint=False))
+def convert_old_work(path: Annotated[str, Arg(description="Full path of a McIDAS-V or IDV bundle (.mcv, .mcvz, .xidv, .zidv), or of a McIDAS-V Jython script (.py)")]):
+    """Turns an old McIDAS-V bundle or script into Python for Weather Studio, and lists what could not be carried over. It only reads the file and runs nothing."""
+    p = Path(path).expanduser()
+    if p.suffix.lower() == ".py": from weather import convert_script; return {"kind": "script", "python": convert_script(p)}
+    from weather.bundle import Bundle
+    b = Bundle(p); return {"kind": "bundle", "panels": len(b._cells), "not_carried_over": b.notes, "python": b.code()}
+
+
 # ---------- working with results
 @tool(ToolAnnotations(read_only_hint=True, open_world_hint=False))
 def sample_result(result_id: str, points: Annotated[list[tuple[float, float]] | None, Arg(description="[lat, lon] pairs to read", max_length=500)] = None, lat: Lat | None = None, lon: Lon | None = None, radius_km: Near = 100, below: float | None = None, above: float | None = None):

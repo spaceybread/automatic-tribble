@@ -35,10 +35,32 @@ def adde(server, dataset, descriptor, unit=None, mag=(1, 1), position=0, band=No
         a = dict(server=server, dataset=dataset, descriptor=descriptor, mag=f"{mag[0]} {mag[1]}", **({} if kw.get("day") else {"position": p}), **kw)
         if unit: a["unit"] = unit
         if band: a["band"] = band
-        f = _field(engine("image", **a), name=name)
+        r = engine("image", **a); f = _field(r, name=name); f.meta["directory"] = {**r["directory"], "url": f"adde://{server}/imagedata?group={dataset}&descriptor={descriptor}"}
         if f.unit == "K": f.values[f.values <= 0] = np.nan       # space comes as 0 K
         out.append(f)
     return out if frames > 1 else out[0]
+
+
+# ADDE servers that old bundles and scripts still name
+MOVED = {"lead.unidata.ucar.edu": "adde.ucar.edu", "motherlode.ucar.edu": "adde.ucar.edu", "idd.unidata.ucar.edu": "adde.ucar.edu", "atm.ucar.edu": "adde.ucar.edu"}
+
+
+def adde_images(server, dataset, descriptor, position="ALL", **kw):
+    """What an ADDE dataset holds: one dict per image, newest last, without fetching any."""
+    return engine("images", server=server, dataset=dataset, descriptor=descriptor, **({} if position is None or kw.get("day") else {"position": str(position)}), **{k: v for k, v in kw.items() if v is not None})
+
+
+def _area(path, band=None):
+    """A McIDAS AREA file."""
+    r = engine("image", file=str(path), **({"band": band} if band else {})); f = _field(r); f.meta["directory"] = r["directory"]
+    if f.unit == "K": f.values[f.values <= 0] = np.nan
+    return f
+
+
+def _is_area(p):
+    """McIDAS AREA files start with 64 whole numbers, the second of which is always 4."""
+    with Path(p).open("rb") as f: b = f.read(256)
+    return len(b) == 256 and (b[4:8] in (b"\4\0\0\0", b"\0\0\0\4")) and b[:4] in (b"\0\0\0\0", b"\1\0\0\0", b"\0\0\0\1")
 
 
 def goes(band, sector="conus", frames=1, detail="standard", satellite="east", position=0, time=None, step=None):
@@ -316,7 +338,12 @@ class Grid(Collection):
         """(levels, is_pressure). Pressure comes back in hPa."""
         v = self.variables[variable]; z = np.array(v["levels"], float); u = (v.get("levelUnit") or "").lower()
         if len(z) < 2: raise ValueError(f"{variable} has only one level. Pick a field with several, such as one ending in _isobaric")
-        return (z / 100, True) if u == "pa" else (z, u in ("hpa", "mb", "mbar", "millibar", "millibars"))
+        return (z / 100, True) if u in ("pa", "pascal", "pascals") else (z, u in ("hpa", "mb", "mbar", "millibar", "millibars", "hectopascal", "hectopascals"))
+
+    def volume(self, variable, time=None, south=None, north=None, west=None, east=None, top=100, every=1):
+        """Every level of a field as a Volume, for isosurface() and volume_render(). The box is in degrees, top in hPa, and every=2 takes every second point."""
+        from .solid import grid_volume
+        return grid_volume(self, variable, time, south, north, west, east, top, every)
 
     def sounding(self, lat, lon, time=None):
         """The forecast column over a place, ready for plot_skewt()."""
@@ -363,6 +390,8 @@ def open(*paths):
     for p in paths:
         if "://" not in p and not Path(p).exists(): raise FileNotFoundError(f"No file at {p}")
     n = Path(paths[0]).name
+    if len(paths) == 1 and "://" not in paths[0] and Path(paths[0]).suffix.lower() in (".mcv", ".mcvz", ".xidv", ".zidv"): raise ValueError("That is a bundle. Use open_bundle() to open it, or bundle_to_python() to turn it into code")
+    if len(paths) == 1 and "://" not in paths[0] and Path(paths[0]).is_file() and _is_area(paths[0]): return _area(paths[0])
     if len(paths) == 1 and "://" not in paths[0] and is_level2(paths[0]): return RadarVolume(Path(paths[0]).read_bytes(), n)
     if len(paths) == 1:
         for test, fn in ((re.match(r"G[MI]\w+-SV", n), _viirs), (re.match(r"OR_ABI-L(1b|2-CMIP)", n), _abi), (re.match(r"(PACE_OCI|AQUA_MODIS|.*VIIRS).*L2", n), _ocean)):

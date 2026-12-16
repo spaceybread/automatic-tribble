@@ -102,6 +102,48 @@
   "code": "bands = radar('KBUF', '2022-11-18 06:00', frames=6)\nshow(bands)\nlook(42.8, -78.9, zoom=7.6)"
  },
  {
+  "group": "In three dimensions",
+  "name": "Inside a supercell",
+  "about": "El Reno, 31 May 2013: the whole storm as colored mist. Drag with the right button to look round it",
+  "code": "storm = radar('KTLX', '2013-05-31 23:22')\nvolume_render(storm)"
+ },
+ {
+  "group": "In three dimensions",
+  "name": "The heart of a storm",
+  "about": "Heavy rain as a see-through shell, with the hail core inside",
+  "code": "storm = radar('KTLX', '2013-05-31 23:22')\nisosurface(storm, 35, color='#4fb477', opacity=0.3)\nisosurface(storm, 50, color='#f2c14e', opacity=0.5)\nisosurface(storm, 60, color='#e4572e')"
+ },
+ {
+  "group": "In three dimensions",
+  "name": "Jet stream in 3-D",
+  "about": "Where the wind passes 45 m/s, colored by temperature",
+  "code": "g = gfs()\nbox = dict(south=15, north=65, west=-150, east=-50)\nwind3d = np.hypot(g.volume('u-component_of_wind_isobaric', **box), g.volume('v-component_of_wind_isobaric', **box))\nisosurface(wind3d, 45, color_by=g.volume('Temperature_isobaric', **box))"
+ },
+ {
+  "group": "In three dimensions",
+  "name": "Where the air goes",
+  "about": "Two days of air leaving Madison at three heights. It rises and sinks on the way",
+  "code": "paths = trajectories(gfs(), (43.07, -89.40), level=[900, 700, 500], hours=48, spread=150)\nshow_paths(paths)"
+ },
+ {
+  "group": "In three dimensions",
+  "name": "Where the air came from",
+  "about": "The same, backward: three days of air arriving over Madison",
+  "code": "g = gfs()\nshow_paths(trajectories(g, (43.07, -89.40), level=[900, 800, 700, 600, 500], hours=-72), color_by='hours', cmap='plasma')"
+ },
+ {
+  "group": "In three dimensions",
+  "name": "Fly round Hurricane Ian",
+  "about": "Rain towers round the eye at landfall, 28 September 2022",
+  "code": "ian = radar('KTBW', '2022-09-28 19:05')\nisosurface(ian.volume(size=160), 28, color='#5aa9e6', opacity=0.35)\nisosurface(ian.volume(size=160), 40, color='#ff8a3c')\nfly(around=(26.8, -82.2), zoom=7.2, tilt=62, seconds=25)"
+ },
+ {
+  "group": "In three dimensions",
+  "name": "Clouds in the forecast",
+  "about": "Everywhere the air is almost saturated, from the ground to the top of the weather",
+  "code": "g = gfs()\ndamp = g.volume('Relative_humidity_isobaric', south=20, north=60, west=-135, east=-60)\nisosurface(damp, 92, color='#f4f7fa', opacity=0.8, smooth=0.6, name='Nearly saturated air')"
+ },
+ {
   "group": "Classics",
   "name": "Real-time infrared",
   "about": "Storm zone infrared with the ABI temperature colors",

@@ -3,6 +3,20 @@ import copy
 import numpy as np
 
 
+_UNIT = {"gpm": "m", "gp m": "m", "c": "degC", "celsius": "degC", "cel": "degC", "f": "degF", "fahrenheit": "degF", "k": "K", "kelvin": "K", "m.s-1": "m/s", "m s-1": "m/s", "mps": "m/s", "knots": "knot", "kts": "knot", "kt": "knot", "mb": "hPa", "%": "percent", "kg.m-2": "mm", "kg m-2": "mm", "dbz": "dBZ"}
+
+
+def convert(values, old, new):
+    """Numbers from one unit to another."""
+    if not new or (old or "").strip().lower() == new.strip().lower(): return np.asarray(values)
+    if not old: raise ValueError(f"This has no unit, so it cannot be turned into {new}")
+    from metpy.units import units as U
+    a, b = (_UNIT.get(u.strip().lower(), u.strip()) for u in (old, new))
+    if a == b: return np.asarray(values)
+    try: return np.asarray((np.asarray(values, "f8") * U(a) if a not in ("degC", "degF") else U.Quantity(np.asarray(values, "f8"), a)).to(b).m)
+    except Exception: raise ValueError(f"{old} cannot be turned into {new}") from None
+
+
 class Field(np.lib.mixins.NDArrayOperatorsMixin):
     """Values plus latitude, longitude, unit and time.
 
@@ -93,9 +107,14 @@ class Field(np.lib.mixins.NDArrayOperatorsMixin):
         sym = {"subtract": "-", "add": "+", "multiply": "*", "divide": "/"}.get(ufunc.__name__)
         names = [i.name if isinstance(i, Field) else f"{i:g}" if np.isscalar(i) else "array" for i in inputs]
         keep = ufunc.__name__ in ("add", "subtract", "maximum", "minimum", "negative", "absolute") and len({f.unit for f in fs}) == 1
+        if ufunc.__name__ == "hypot" and all("wind" in f.name.lower() for f in fs): return fs[0].like(out, "Wind speed" + (" at " + fs[0].name.split(" at ")[-1] if " at " in fs[0].name else ""), fs[0].unit)
         return fs[0].like(out, f" {sym} ".join(names) if sym and len(names) == 2 else f"{ufunc.__name__}({', '.join(names)})", fs[0].unit if keep else None)
 
     def __getitem__(self, k): return self.values[k]
+
+    def to(self, unit):
+        """The same field in another unit, such as ir.to('celsius')."""
+        return self.like(convert(self.values, self.unit, unit), self.name, unit)
 
     def where(self, mask, other=np.nan):
         """Keeps values where the mask is true."""

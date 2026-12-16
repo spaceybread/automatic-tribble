@@ -12,3 +12,8 @@ exports/
 
 # Logs the data engine's classes write when no userpath is set
 mcv.userpath_IS_UNDEFINED/
+
+# Test results
+.coverage
+coverage.xml
+.pytest_cache/

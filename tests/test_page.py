@@ -1,0 +1,87 @@
+"""The page itself, in a real browser. Needs the page built (cd web && npm run build) and Playwright's Chromium. No weather data is fetched."""
+import os, re, socket, subprocess, sys, time
+from pathlib import Path
+import pytest
+
+pw = pytest.importorskip("playwright.sync_api")
+ROOT = Path(__file__).resolve().parent.parent
+pytestmark = pytest.mark.skipif(not (ROOT / "studio" / "static" / "main.js").exists(), reason="the page is not built")
+MAKE = """
+import numpy as np
+from weather import Field, Volume
+la, lo = np.meshgrid(np.linspace(50, 30, 120), np.linspace(-110, -80, 160), indexing='ij')
+warm = lambda k: Field(260 + 30 * np.exp(-((la - 40) ** 2 + (lo + 95 + k) ** 2) / 30), la, lo, f'Made up {k}', 'K', f'2024-05-06T0{k}:00:00Z')
+z = np.linspace(0, 14, 30); Z, Y, X = np.meshgrid((z - 7) * 1.2, np.linspace(-8, 8, 50), np.linspace(-8, 8, 50), indexing='ij')
+ball = Volume(60 - 6 * np.sqrt(X ** 2 + Y ** 2 + Z ** 2), z, np.linspace(38, 42, 50), np.linspace(-98, -92, 50), 'Ball', 'dBZ', '2024-05-06T00:00:00Z')
+"""
+
+
+@pytest.fixture(scope="module")
+def studio(tmp_path_factory):
+    d = tmp_path_factory.mktemp("studio")
+    with socket.socket() as s: s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]
+    env = {**os.environ, "STUDIO_PORT": str(port), "STUDIO_RUN": str(d / "run"), "STUDIO_NOTEBOOKS": str(d / "books"), "PYTHONUNBUFFERED": "1"}; log = open(d / "log", "w+"); p = subprocess.Popen([sys.executable, "-m", "studio.server"], cwd=ROOT, env=env, stdout=log, stderr=log)
+    for _ in range(240):
+        m = re.search(r"http://\S+", (d / "log").read_text())
+        if m: break
+        assert p.poll() is None, (d / "log").read_text(); time.sleep(.5)
+    else: p.kill(); pytest.fail("Studio did not start: " + (d / "log").read_text())
+    yield m[0]
+    p.terminate()
+    try: p.wait(20)
+    except subprocess.TimeoutExpired: p.kill()
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with pw.sync_playwright() as p:
+        why = None
+        for extra in ({}, {"channel": "chrome"}):                       # Playwright's own browser, or the Chrome on this computer
+            try: b = p.chromium.launch(args=["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"], **extra); break
+            except pw.Error as e: why = e
+        else: (pytest.fail if os.environ.get("NEEDS_BROWSER") else pytest.skip)(f"no browser: {str(why).splitlines()[0]}")
+        yield b; b.close()
+
+
+@pytest.fixture
+def page(studio, browser):
+    g = browser.new_page(viewport={"width": 1400, "height": 850}); g.problems = []; g.on("pageerror", lambda e: g.problems.append(str(e))); g.on("console", lambda m: m.type == "error" and "Failed to load resource" not in m.text and "openfreemap" not in m.text and "AJAXError" not in m.text and g.problems.append(m.text)); g.goto(studio); g.wait_for_function("window.studio?.api.kernel.up && document.querySelector('#explore details')", timeout=60000); run(g, "clear()"); yield g
+    assert not g.problems, g.problems; assert still(g); g.close()
+
+
+def run(g, code): r = g.evaluate("""async c => { let err = null, text = ''; await studio.api.run(c, {history: false, on: m => { if (m.kind == 'error') err = m.content.evalue; if (m.kind == 'stream') text += m.content.text } }); return [err, text] }""", code); assert r[0] is None, r[0]; return r[1]
+def still(g): return g.evaluate("scrollY == 0 && document.documentElement.scrollTop == 0 && document.querySelector('header').getBoundingClientRect().top == 0")
+def drawn(g): g.wait_for_function("[...studio.views.values()].every(v => v.ready)", timeout=60000); g.wait_for_timeout(1500)
+def ink(g, i=0):
+    """How many different colors a map shows near its middle."""
+    return g.evaluate("""i => { const c = [...studio.views.values()][i].map.getCanvas(), o = document.createElement('canvas'); o.width = 120; o.height = 80; const x = o.getContext('2d'); x.drawImage(c, c.width * .2, c.height * .2, c.width * .6, c.height * .6, 0, 0, 120, 80); const d = x.getImageData(0, 0, 120, 80).data, s = new Set(); for (let k = 0; k < d.length; k += 4) s.add((d[k] >> 3) + ',' + (d[k + 1] >> 3) + ',' + (d[k + 2] >> 3)); return s.size }""", i)
+
+
+def test_an_image_is_drawn_and_can_be_changed(page):
+    run(page, MAKE + "show(warm(0), cmap='turbo')"); drawn(page); assert ink(page) > 25; page.click("text=Change colors"); page.fill("#pop input", "gray scale"); page.locator("#pop .gal button").first.click(); page.wait_for_timeout(600); assert "ray" in run(page, "print(panels[0].layers[0].cmap)")
+def test_a_loop_plays(page):
+    run(page, MAKE + "show([warm(k) for k in range(4)])"); drawn(page); assert page.locator("#ticks button").count() == 4; a = page.text_content("#clock"); page.click("#play"); page.wait_for_function("a => document.querySelector('#clock').textContent != a", arg=a); page.click("#play")
+@pytest.mark.parametrize("code", ["isosurface(ball, 30, color='orange')", "isosurface(ball, 30, color_by=ball, opacity=0.5)", "volume_render(ball, range=(0, 60))", "path3d(np.linspace(38, 42, 30), np.linspace(-98, -92, 30), np.linspace(1, 12, 30), width=12)"])
+@pytest.mark.parametrize("globe", [True, False])
+def test_three_dimensions_are_drawn(page, code, globe):
+    if page.evaluate("!!document.querySelector('#opts button[aria-pressed=true]') && document.querySelector('#opts button').getAttribute('aria-pressed') == 'true'") != globe: page.click("text=Globe")
+    run(page, MAKE + "new_map()\nlook(40, -95, zoom=5, tilt=55)"); drawn(page); before = ink(page); run(page, MAKE + code); drawn(page); assert ink(page) > before + 3 and page.evaluate("[...studio.views.values()][0].map.getPitch()") > 40
+def test_a_flight_moves_the_camera_and_stops(page):
+    run(page, MAKE + "isosurface(ball, 30)"); drawn(page); run(page, "fly(around=(40, -95), zoom=6, seconds=300)"); page.wait_for_selector(".fly"); a = page.evaluate("[...studio.views.values()][0].map.getBearing()"); page.wait_for_function("a => [...studio.views.values()][0].map.getBearing() != a", arg=a, timeout=45000); page.evaluate("document.querySelector('.fly').click()"); page.wait_for_function("!document.querySelector('.fly')", timeout=10000)
+def test_printed_text_is_never_lost(page):
+    for i in range(25): assert run(page, f"print('line {i}')").strip() == f"line {i}"
+def test_buttons_never_move_the_page(page):
+    """Adding a cell to a hidden notebook once scrolled the whole page away."""
+    for i in range(12): page.evaluate("i => studio.nb && document.querySelector('#nbname') && studio.api && (window._r = import('/main.js'))", i); page.click("#addcode", force=True) if page.locator("#addcode").is_visible() else page.evaluate("document.querySelector('#addcode').click()"); assert still(page)
+    page.evaluate("document.documentElement.scrollTop = 400; document.body.scrollTop = 400"); page.wait_for_timeout(200); assert still(page)
+def test_layouts_and_windows(page):
+    run(page, MAKE + "for k in range(4): show(warm(k), new=True)"); drawn(page)
+    for name in page.evaluate("Object.keys(studio.W.presets)"): page.evaluate("n => studio.W.preset(n)", name); page.wait_for_timeout(350); assert still(page); w = page.evaluate("studio.W.dock().groups.map(g => [g.api.width, g.api.height])"); assert all(a >= 30 and b >= 30 for a, b in w), (name, w)
+    page.evaluate("studio.W.preset('Standard')"); page.wait_for_timeout(400); n = page.evaluate("studio.W.dock().panels.filter(p => p.id.startsWith('map:')).length"); assert n == 4
+    page.click("#bwin"); page.locator("#wmenu label", has_text="Layers").locator("input").uncheck(); page.wait_for_function("!studio.W.isOpen('layers')", timeout=5000); page.wait_for_timeout(600); page.keyboard.press("Escape"); page.reload(); page.wait_for_function("window.studio?.views.size == 4", timeout=60000); drawn(page); assert not page.evaluate("studio.W.isOpen('layers')") and ink(page, 0) > 10; page.evaluate("studio.W.preset('Standard')")
+def test_every_block_lesson_makes_python(page):
+    page.evaluate("studio.go('blocks')"); page.wait_for_selector("#lesson option:nth-child(11)", state="attached", timeout=60000); n = page.locator("#lesson option").count() - 1; assert n == 10
+    for i in range(n): page.select_option("#lesson", str(i)); page.wait_for_timeout(250); c = page.evaluate("studio.blocks().code()"); compile(c, f"lesson {i + 1}", "exec"); assert c.strip()
+def test_old_files_offer_both_ways(page, tmp_path):
+    (tmp_path / "old.py").write_text("print 7/2\n"); page.evaluate("studio.go('explore')"); page.evaluate("document.querySelectorAll('#explore details').forEach(d => d.open = true)"); f = page.locator("#files input").first; f.fill(str(tmp_path / "old.py")); f.dispatch_event("change"); page.click("#dlg >> text=Turn it into Python"); page.wait_for_function("studio.nb.cells.at(-1).source.includes('div(7, 2)')")
+def test_without_the_key_it_explains(studio, browser): c = browser.new_context(); g = c.new_page(); g.goto(studio.split("#")[0]); g.wait_for_selector("text=Studio needs its full link"); c.close()
