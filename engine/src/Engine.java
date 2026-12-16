@@ -4,6 +4,10 @@ import com.sun.net.httpserver.*;
 import edu.wisc.ssec.adapter.*;
 import edu.wisc.ssec.hydra.data.*;
 import edu.wisc.ssec.mcidas.adde.DataSetInfo;
+import edu.wisc.ssec.mcidasv.adt.Env;
+import edu.wisc.ssec.mcidasv.adt.Functions;
+import edu.wisc.ssec.mcidasv.adt.History;
+import edu.wisc.ssec.mcidasv.adt.Main;
 import java.io.*;
 import java.net.*;
 import java.nio.*;
@@ -371,6 +375,52 @@ public class Engine {
     return true;
   }
 
+  // ---------- Advanced Dvorak Technique
+  static void put(Object o, String name, Object v) throws Exception { java.lang.reflect.Field f = o.getClass().getDeclaredField(name); f.setAccessible(true); f.set(o, v); }
+
+  static float[][] square(String path) throws IOException {
+    FloatBuffer b = ByteBuffer.wrap(Files.readAllBytes(Path.of(path))).order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer(); float[][] r = new float[200][200];
+    for (float[] row : r) b.get(row);
+    return r;
+  }
+
+  /**
+   * McIDAS-V's own ADT, run the way its window runs it. It keeps everything in static fields, so one at a time.
+   * The image is 200 x 200 temperatures, north at the top and west on the left, with the storm in the middle.
+   */
+  static synchronized Object adt(JsonNode a) throws Exception {
+    float lat = (float) a.get("lat").asDouble(), lon = (float) a.get("lon").asDouble(); boolean full = a.path("full").asBoolean(false); String history = a.hasNonNull("history") ? a.get("history").asText() : null;
+    Env.DeleteTF = Env.AutoTF = Env.OverTF = Env.OverSceneTF = Env.UsePMWTF = false; Env.InitStrengthTF = Env.CBSearchTF = Env.Vmax1or10TF = true; Env.LandFlagTF = a.path("land").asBoolean(true); Env.UserDefineDomain = 0;
+    Env.OverrideSceneTypeIndex = a.path("scene").asInt(-1);      // 0 and over forces a scene type, so "choose it yourself" has to be negative
+    Env.InitRawTValue = a.path("initial").asDouble(1.0); Env.MWScore = -100000.0; Env.MWJulianDate = 1900001; Env.MWHHMMSSTime = 0; Env.RMWSize = -99.0;
+    Env.UseCKZTF = a.path("ckz").asBoolean(false); Env.CKZGaleRadius = a.path("gale").asDouble(300.0); Env.CKZPenv = a.path("around").asDouble(1012.0); Env.DEBUG = 0; Env.SelectedLatitude = lat; Env.SelectedLongitude = lon;
+    java.lang.reflect.Field cur = History.class.getDeclaredField("IRCurrentRecord"); cur.setAccessible(true);
+    java.lang.reflect.Constructor<?> make = Class.forName("edu.wisc.ssec.mcidasv.adt.IRHistoryRecord").getDeclaredConstructor(); make.setAccessible(true); cur.set(null, make.newInstance()); History.InitCurrent(true);
+    int date = a.get("date").asInt(), time = a.get("time").asInt(); edu.wisc.ssec.mcidasv.adt.Data.IRData_JulianDate = date; edu.wisc.ssec.mcidasv.adt.Data.IRData_HHMMSSTime = time; edu.wisc.ssec.mcidasv.adt.Data.IRData_NumberRows = edu.wisc.ssec.mcidasv.adt.Data.IRData_NumberColumns = 200; edu.wisc.ssec.mcidasv.adt.Data.IRData_CenterLatitude = lat; edu.wisc.ssec.mcidasv.adt.Data.IRData_CenterLongitude = lon;
+    float[][] la = square(a.get("lats").asText()), lo = square(a.get("lons").asText()); edu.wisc.ssec.mcidasv.adt.Data.IRData_Temperature = square(a.get("values").asText()); edu.wisc.ssec.mcidasv.adt.Data.IRData_Latitude = la; edu.wisc.ssec.mcidasv.adt.Data.IRData_Longitude = lo;
+    edu.wisc.ssec.mcidasv.adt.Data.IRData_ImageResolution = Functions.distance_angle(la[100][100], lo[100][100], la[101][100], lo[100][100], 1)[0]; Env.DomainID = Functions.adt_oceanbasin(lat, lon)[1];
+    Object r = cur.get(null); put(r, "date", date); put(r, "time", time); put(r, "latitude", (double) lat); put(r, "longitude", (double) lon); put(r, "sattype", a.path("satellite").asInt(0)); put(r, "vza", a.path("angle").asInt(0)); put(r, "autopos", a.path("fix").asInt(0));
+    Main m = new Main(); ObjectNode o = J.createObjectNode(); boolean find = a.path("find").asBoolean(false); double ci = 0;
+    History past = new History();                                // forget the last storm
+    if (find) {                                                  // only looks for the center near here. How far to trust that depends on how strong the storm has been
+      if (history != null && Files.exists(Path.of(history))) past.ReadHistoryFile(history);
+      m.GetARCHERPosition();
+    } else {
+      String text = m.RunADTAnalysis(full, history);
+      if (text == null) throw new Exception("The analysis could not be run. McIDAS-V's land map may be missing from this build");
+      o.put("text", text).put("version", Env.ADTVersion);
+    }
+    r = cur.get(null);
+    for (java.lang.reflect.Field f : r.getClass().getDeclaredFields()) {
+      f.setAccessible(true); Object v = f.get(r);
+      if (v instanceof Integer n) o.put(f.getName(), n); else if (v instanceof Double n) { o.put(f.getName(), n); if (f.getName().equals("CI")) ci = n; }
+    }
+    if (find) return o;
+    o.put("pressure", Functions.adt_getpwval(0, ci, lat, lon)).put("wind", Functions.adt_getpwval(1, ci, lat, lon)).put("resolution", edu.wisc.ssec.mcidasv.adt.Data.IRData_ImageResolution);
+    if (full && history != null) { History.InsertHistoryRecord(full, history); o.put("records", History.WriteHistoryFile(history)); }
+    return o;
+  }
+
   public static void main(String[] argv) throws Exception {
     int port = Integer.parseInt(argv[0]);
     out = Paths.get(argv[1]);
@@ -378,7 +428,7 @@ public class Engine {
     byte[] token = System.getenv("STUDIO_TOKEN").getBytes();
     ops.put("ping", a -> "ok"); ops.put("nav", Engine::nav); ops.put("datasets", Engine::datasets); ops.put("image", Engine::image); ops.put("images", Engine::images);
     ops.put("hydra_open", Engine::hydraOpen); ops.put("hydra_channels", Engine::hydraChannels); ops.put("hydra_image", Engine::hydraImage); ops.put("hydra_spectra", Engine::hydraSpectra);
-    ops.put("grid_open", Engine::gridOpen); ops.put("grid_get", Engine::gridGet); ops.put("grid_cube", Engine::gridCube); ops.put("release", Engine::release);
+    ops.put("grid_open", Engine::gridOpen); ops.put("grid_get", Engine::gridGet); ops.put("grid_cube", Engine::gridCube); ops.put("release", Engine::release); ops.put("adt", Engine::adt);
     HttpServer s = HttpServer.create(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), port), 0);
     s.setExecutor(Executors.newFixedThreadPool(8));
     s.createContext("/", x -> {

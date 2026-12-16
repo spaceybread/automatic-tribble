@@ -64,6 +64,19 @@ show(ensemble('rain', time=48).probability(above=25)) # the chance of 25 mm
 plot_plume(43.07, -89.4)                              # all 31 for one place
 ```
 
+## Hurricanes
+```python
+track = storm_track('AL092022')                       # Ian, from the National Hurricane Center
+eye = storm_image(26.4, -82.5, '2022-09-28 16:00')    # whichever satellite sees it best
+adt(eye, 26.4, -82.5, refine=True)                    # 130 kt, Category 4
+ian = analyze_storm('AL092022', '2022-09-26', '2022-09-28 18:00')   # builds on itself, as forecasters use it
+plot_storm(ian)
+```
+
+This is McIDAS-V's own Advanced Dvorak Technique 8.2.1, run by the data engine, so it needs a McIDAS-V build. It estimates strength from cloud patterns, lags behind storms that strengthen very fast, and is guidance only. For warnings, go to your weather service.
+
+McIDAS-V's own window starts with its scene type set to "Eye", so storms without an eye come out too strong there unless you change it. Studio lets the technique choose.
+
 ## More satellites
 ```python
 show(himawari(13))                                    # Asia and Australia, live or back to 2020
@@ -134,7 +147,7 @@ Most other clients take this in their settings:
 
 Then ask things like "how cold are the cloud tops near Madison?", "show me the radar over Moore on 20 May 2013 at 20:17 UTC", "when does NOAA 20 pass over tonight?" or "save the 11 minus 12 micron difference as netCDF".
 
-There are 24 tools: satellite images, passes of polar satellites, radar scans and slices, lightning, soundings, airport reports, fronts, forecast maps, series and sections, ensemble forecasts, satellite passes, files on your computer, and old bundles and scripts. Each answers with numbers and usually a picture. Image results get an id, so the agent can sample, subtract, redraw or save them later. Saved files go to `exports/` and never overwrite. The agent can open any data file you can.
+There are 25 tools: satellite images, hurricane strength, passes of polar satellites, radar scans and slices, lightning, soundings, airport reports, fronts, forecast maps, series and sections, ensemble forecasts, satellite passes, files on your computer, and old bundles and scripts. Each answers with numbers and usually a picture. Image results get an id, so the agent can sample, subtract, redraw or save them later. Saved files go to `exports/` and never overwrite. The agent can open any data file you can.
 
 Agents cannot run code through this unless you add `--allow-python` after `mcp.sh`, which lets them run any Python on your computer.
 

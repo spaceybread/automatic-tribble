@@ -13,7 +13,7 @@ jobs:
   tests:
     name: Python ${{ matrix.python }} on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -74,6 +74,6 @@ jobs:
         run: ./setup.sh && ./.venv/bin/pip install -q -r requirements-dev.txt
         working-directory: studio
       - name: Data engine tests
-        run: ./.venv/bin/python -m pytest tests/test_engine.py -rs
+        run: ./.venv/bin/python -m pytest tests/test_engine.py tests/test_hurricanes.py -rs
         working-directory: studio
         env: {NEEDS_ENGINE: "1"}

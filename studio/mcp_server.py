@@ -119,7 +119,7 @@ def himawari_image(band: Annotated[int, Arg(ge=1, le=16, description="Himawari A
 def polar_pass(lat: Lat, lon: Lon, product: Annotated[Literal["night_lights", "microwave", "soundings", "fires", "infrared", "visible"], Arg(description="night_lights shows city lights and moonlit cloud; microwave sees rain through cloud (ATMS 88 GHz); soundings are temperature and moisture profiles; infrared and visible are the sharpest images")] = "night_lights", time: Time = None, satellite: Literal["NOAA 20", "NOAA 21", "SUOMI NPP"] = "NOAA 20", radius_km: Near = 600, picture: Pic = True):
     """The last pass of a polar weather satellite over a place, live or within a few weeks past. Passes come twice a day and appear about an hour later, so the data can be up to 12 hours old: state its time."""
     from weather import polar
-    d = polar({"night_lights": "dnb", "microwave": "atms", "infrared": "m15", "visible": "i1"}.get(product, product), lat, lon, time, satellite, **({"day": True} if product == "visible" else {}))
+    d = polar({"night_lights": "dnb", "microwave": "atms", "soundings": "nucaps", "infrared": "m15", "visible": "i1"}.get(product, product), lat, lon, time, satellite, **({"day": True} if product == "visible" else {}))
     if product == "night_lights": a = _answer(d["Radiance"], False, lat, lon, radius_km, moon_lit_percent=_r(d.moon, 3)); from weather.render import map_png; v = d["Night view"]; return a[0], Image(data=map_png(v, _title(v), "gray", (0, 1), lat=lat, lon=lon, radius_km=radius_km, marks=[{"lat": lat, "lon": lon}]), format="png") if picture else None
     if product == "microwave": return _answer(d["16"], picture, lat, lon, radius_km, note="Cold spots over land or sea are ice in tall storms; the sea itself looks colder than land")
     if product == "soundings": s = d.sounding(lat, lon); return {"name": s.name, "time": s.time, "levels": len(s.p), "profile": [{"hPa": _r(p, 4), "height_m": _r(z, 4), "temperature_C": _r(t, 3), "dewpoint_C": _r(q, 3)} for p, z, t, q in list(zip(s.p, s.z, s.t, s.td))[::4]], "indices": s.indices}
@@ -271,6 +271,27 @@ def forecast_section(field: Field, start_lat: Lat, start_lon: Lon, end_lat: Lat,
 
 
 # ---------- satellites overhead
+@tool()
+def hurricane_strength(storm: Annotated[str | None, Arg(description="Official storm: basin, number and year, such as AL092022 (Ian). AL, EP and CP basins. Leave out and give lat and lon for any other storm")] = None, time: Time = None, lat: Lat | None = None, lon: Lon | None = None, picture: Pic = True):
+    """How strong a hurricane looks from space at one time, live or past: wind, pressure, category and cloud pattern by McIDAS-V's Advanced Dvorak Technique, with the official wind beside it when there is one. One image only, so it can jump about; good to about 10 to 15 knots. Never present it as a forecast or warning: send people to the National Hurricane Center or their weather service for that. Needs a McIDAS-V build."""
+    from weather import adt as run, find_center, storm_image, storm_track
+    from weather.dvorak import _place
+    from weather.nexrad import _when
+    from weather.render import map_png
+    import datetime as dt
+    _pair(lat, lon)
+    if (storm is None) == (lat is None): raise ToolError("Give either storm, or lat and lon")
+    t = _when(time) if time else dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=15); tr = None
+    if storm:
+        tr = storm_track(storm); last = tr.time.iloc[-1].to_pydatetime()
+        if time is None or last < t < last + dt.timedelta(hours=6): t = min(t, last)
+        lat, lon = _place(tr, t)
+    f = storm_image(lat, lon, t); e = run(f, lat, lon, refine=True); d = {"storm": tr.attrs["name"] if tr is not None else None, "time": e.time, "center": {"lat": _r(e.lat, 4), "lon": _r(e.lon, 4), "found_by": e.fix}, "over_land": e.land}
+    if not e.land: d.update(wind_kt=_r(e.wind, 3), wind_mph=round(e.wind * 1.15078), pressure_hPa=_r(e.pressure, 4), category=e.category, CI=_r(e.ci, 2), pattern=e.scene)
+    if tr is not None: x = tr.time.map(lambda z: z.timestamp()).to_numpy(float); d["official_wind_kt"] = _r(np.interp(_when(e.time).timestamp(), x, tr.wind.to_numpy(float)), 3)
+    return d, Image(data=map_png(f, f"{d['storm'] or 'Storm'}, {e.time[:16].replace('T', ' ')} UTC" + ("" if e.land else f", ADT {e.wind:.0f} kt"), lat=e.lat, lon=e.lon, radius_km=500, marks=[{"lat": e.lat, "lon": e.lon}]), format="png") if picture else None
+
+
 @tool()
 def lightning_flashes(lat: Lat | None = None, lon: Lon | None = None, radius_km: Near = 500, minutes: Annotated[float, Arg(gt=0, le=180, description="How long before the time to count")] = 15, time: Time = None, satellite: Literal["east", "west"] = "east", picture: Pic = True):
     """Lightning seen by GOES, live or from any date since 2018, over the Americas and nearby oceans between 54 S and 54 N. Counts flashes, inside clouds as well as to the ground. Give a place to count near it and find the closest flash."""

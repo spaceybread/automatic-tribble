@@ -47,3 +47,11 @@ def test_old_work_is_converted_not_run(tmp_path):
     (tmp_path / "a.py").write_text("import os\nos.remove('/nope')\nprint 1/2\n"); d = call("convert_old_work", path=str(tmp_path / "a.py"))[1]; assert d["kind"] == "script" and "div(1, 2)" in d["python"]
     from test_bundle import choice, lst, make, obj
     d = call("convert_old_work", path=str(make(tmp_path, [obj("ColorPlanViewControl", DataChoices=lst(choice("Temperature_isobaric")))])))[1]; assert d["kind"] == "bundle" and "Best" in d["python"] and d["not_carried_over"]
+def listed():
+    async def go():
+        async with Client(A.app) as c: return (await c.list_tools()).tools
+    return asyncio.run(go())
+def test_every_kind_of_pass_is_one_that_exists(monkeypatch):
+    import weather; from weather import leo; asked = []; monkeypatch.setattr(weather, "polar", lambda p, *a, **k: asked.append(p) or (_ for _ in ()).throw(ValueError("stop here"))); kinds = next(t for t in listed() if t.name == "polar_pass").input_schema["properties"]["product"]["enum"]
+    for k in kinds: call("polar_pass", lat=1.0, lon=2.0, product=k)
+    assert len(kinds) == 6 and len(set(asked)) == 6 and set(asked) <= set(leo.PRODUCTS)

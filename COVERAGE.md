@@ -33,7 +33,7 @@ Checked against the user guide, the 1.9 tutorials, the 2018 and 2025 demos and t
 - Yes: project files that hold maps, data, windows and notebook. Radar layers keep the sweep on show and granules the channel on show, so changing those after opening needs the original file
 - Partly: CALIPSO (feature mask and level 1) and CloudSat (2B-GEOPROF) curtains. The readers follow the published formats and pass tests on files made to match them, but have not been tried on a real file yet
 - Yes: curtains through forecasts and radar scans
-- No: ADT
+- Yes: ADT, the Advanced Dvorak Technique for hurricane strength. It runs McIDAS-V's own 8.2.1 code on GOES and Himawari images, finds the center, and follows a storm through time. It does not use microwave data or write ATCF files. Compared with the results CIMSS published from its newer version 9, winds differed by 8 to 10 kt on average for Ian (2022), Otis (2023) and Nanmadol (2022). Against the official winds it was off by 11 kt for Ian and 21 kt for Otis, which strengthened faster than the technique can follow; CIMSS's own runs were off by 14 and 17
 
 ## HYDRA2
 - Yes: spectrum at any pixel (tested on MODIS, AIRS, CrIS, VIIRS, PACE), several probes, draggable channel, zoom
@@ -46,6 +46,8 @@ Checked against the user guide, the 1.9 tutorials, the 2018 and 2025 demos and t
 - No: min/max probes, curve-shaped scatter selections
 
 ## McIDAS-V behavior found along the way
+- `ADTControl` never sets `Env.OverrideSceneTypeIndex` (the line that would, `new Env()`, is commented out), so it stays at 0. `Main.RunADTAnalysis` treats 0 and over as "use this scene type", and 0 is Eye. So unless a user picks a scene, every storm is analyzed as if it had an eye. For Ian on 24 September 2022 at 11:50 UTC that gives 85 kt instead of 55. Studio passes -1.
+- ADT's automatic center search (`Auto.AutoMode2`) stops with an array error at eastern longitudes, seen with Typhoon Nanmadol. Studio moves the image to 60 W for the search, and the answer back.
 - HYDRA2's `CrIS_SDR_MultiSpectralData.getSpectrum(int[])` ignores the pixel and returns the first footprint. Its lookup by location can return a neighbouring footprint where scans overlap. `Engine.spectrumAt` indexes the footprint directly. A test checks image against spectrum.
 - HYDRA2 parses granule times in the computer's own time zone, so the engine runs in UTC.
 - Combined `GMODO-SVM...` VIIRS files open in HYDRA2 with no products. Studio reads them in Python.

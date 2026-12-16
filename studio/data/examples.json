@@ -418,5 +418,23 @@
   "name": "Fires in Africa",
   "about": "Every fire seen by one pass, sized by its heat.",
   "code": "show_fires(polar('fires', 5, 22, minutes=6))"
+ },
+ {
+  "group": "Hurricanes",
+  "name": "How strong was Ian?",
+  "about": "The Dvorak technique reads Hurricane Ian's strength from one infrared image, just before landfall.",
+  "code": "ian = storm_image(26.4, -82.5, '2022-09-28 16:00')\nshow(ian)\nestimate = adt(ian, 26.4, -82.5, refine=True)\npoints(estimate.lat, estimate.lon, text=f'{estimate.category}, {estimate.wind:.0f} kt')\nlook(26.4, -82.5, zoom=5.4)\nprint(estimate.text)"
+ },
+ {
+  "group": "Hurricanes",
+  "name": "Ian's path",
+  "about": "The official track from the National Hurricane Center, colored by wind speed.",
+  "code": "show_track('AL092022')\nlook(25, -77, zoom=3.6)"
+ },
+ {
+  "group": "Hurricanes",
+  "name": "Ian's last day at sea",
+  "about": "Estimates every six hours, each building on the last, beside the official wind. This takes a minute or two.",
+  "code": "ian = analyze_storm('AL092022', '2022-09-27 12:00', '2022-09-28 18:00', hours=6)\nshow_track('AL092022')\nplot_storm(ian)"
  }
 ]
